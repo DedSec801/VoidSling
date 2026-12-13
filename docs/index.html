@@ -1,0 +1,2374 @@
+<!DOCTYPE html>
+<html lang="ru" class="scroll-smooth">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>VOID SLING — Гравитационная праща против роя | DedSec801</title>
+    <meta name="description" content="VOID SLING — неоновая гравитационная аркада от DedSec801. Захватывайте астероиды лучом, раскручивайте мышью и разрывайте рой. Вся графика и звук созданы кодом.">
+
+    <!-- Шрифты Orbitron и Inter -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;600;700&family=Orbitron:wght@600;700;800;900&display=swap" rel="stylesheet">
+
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['Inter', 'sans-serif'],
+                        display: ['Orbitron', 'sans-serif'],
+                        mono: ['JetBrains Mono', 'monospace'],
+                    },
+                    colors: {
+                        bgDeep: '#050610',
+                        bgCard: '#0a0d1f',
+                        neonCyan: '#3ce6ff',
+                        neonMagenta: '#ff3cc8',
+                        neonYellow: '#ffdc46',
+                        neonOrange: '#ff8c28',
+                        neonRed: '#ff4650',
+                        neonGreen: '#50ff96',
+                        neonBlue: '#5082ff',
+                        neonPurple: '#b464ff',
+                        neonWhite: '#ebf5ff',
+                        neonGrey: '#828caa',
+                    }
+                }
+            }
+        }
+    </script>
+
+    <style>
+        :root {
+            --bg: #050610;
+            --cyan: #3ce6ff;
+            --magenta: #ff3cc8;
+            --yellow: #ffdc46;
+            --orange: #ff8c28;
+            --red: #ff4650;
+            --green: #50ff96;
+            --purple: #b464ff;
+        }
+
+        * {
+            box-sizing: border-box;
+        }
+
+        body {
+            background-color: var(--bg);
+            color: #ebf5ff;
+            overflow-x: hidden;
+            font-family: 'Inter', sans-serif;
+        }
+
+        /* Кастомный неоновый курсор-прицел из game.py (только для мыши) */
+        @media (pointer: fine) {
+            body.custom-cursor-active,
+            body.custom-cursor-active a,
+            body.custom-cursor-active button,
+            body.custom-cursor-active canvas {
+                cursor: none !important;
+            }
+        }
+
+        #neonCrosshair {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 34px;
+            height: 34px;
+            pointer-events: none;
+            z-index: 9999;
+            transform: translate3d(-100px, -100px, 0);
+            transition: opacity 0.2s ease;
+        }
+
+        /* Скроллбар */
+        ::-webkit-scrollbar {
+            width: 7px;
+        }
+        ::-webkit-scrollbar-track {
+            background: #050610;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: linear-gradient(180deg, #3ce6ff, #b464ff, #ff3cc8);
+            border-radius: 999px;
+        }
+
+        /* Сетка арены (200px как в draw_arena в game.py) */
+        .arena-grid-bg {
+            background-size: 200px 200px, 200px 200px, 40px 40px, 40px 40px;
+            background-image:
+                linear-gradient(to right, rgba(60, 230, 255, 0.05) 1px, transparent 1px),
+                linear-gradient(to bottom, rgba(60, 230, 255, 0.05) 1px, transparent 1px),
+                linear-gradient(to right, rgba(16, 20, 44, 0.45) 1px, transparent 1px),
+                linear-gradient(to bottom, rgba(16, 20, 44, 0.45) 1px, transparent 1px);
+            mask-image: radial-gradient(ellipse 85% 75% at 50% 40%, #000 35%, transparent 100%);
+            -webkit-mask-image: radial-gradient(ellipse 85% 75% at 50% 40%, #000 35%, transparent 100%);
+        }
+
+        /* Неоновые свечения текста */
+        .glow-cyan {
+            text-shadow: 0 0 18px rgba(60, 230, 255, 0.65), 0 0 42px rgba(60, 230, 255, 0.28);
+        }
+        .glow-magenta {
+            text-shadow: 0 0 18px rgba(255, 60, 200, 0.6), 0 0 40px rgba(255, 60, 200, 0.25);
+        }
+        .glow-yellow {
+            text-shadow: 0 0 16px rgba(255, 220, 70, 0.55);
+        }
+
+        /* 3D Tilt карточки с радиальным неоновым пятном за курсором */
+        .tilt-card {
+            position: relative;
+            background: linear-gradient(165deg, rgba(13, 17, 38, 0.86) 0%, rgba(7, 9, 22, 0.94) 100%);
+            border: 1px solid rgba(235, 245, 255, 0.08);
+            backdrop-filter: blur(16px);
+            -webkit-backdrop-filter: blur(16px);
+            transform-style: preserve-3d;
+            transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1), border-color 0.35s ease, box-shadow 0.35s ease;
+            overflow: hidden;
+        }
+        .tilt-card::before {
+            content: "";
+            position: absolute;
+            inset: 0;
+            background: radial-gradient(
+                380px circle at var(--mx, 50%) var(--my, 50%),
+                var(--spot-color, rgba(60, 230, 255, 0.16)),
+                transparent 65%
+            );
+            opacity: 0;
+            transition: opacity 0.3s ease;
+            pointer-events: none;
+        }
+        .tilt-card:hover::before {
+            opacity: 1;
+        }
+        .tilt-card:hover {
+            border-color: var(--border-hover, rgba(60, 230, 255, 0.45));
+            box-shadow: 0 22px 50px -18px var(--shadow-hover, rgba(60, 230, 255, 0.25));
+        }
+
+        /* Главная кнопка с переливом и световым бликом */
+        .btn-sling {
+            position: relative;
+            background: linear-gradient(125deg, #3ce6ff 0%, #5082ff 45%, #ff3cc8 100%);
+            background-size: 200% 200%;
+            animation: slingGradient 4.5s ease infinite;
+            box-shadow: 0 0 26px rgba(60, 230, 255, 0.4), inset 0 1px 1px rgba(255, 255, 255, 0.55);
+            transition: transform 0.25s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.25s ease;
+            overflow: hidden;
+        }
+        .btn-sling::after {
+            content: "";
+            position: absolute;
+            top: -60%;
+            left: -80%;
+            width: 55%;
+            height: 220%;
+            background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.65), transparent);
+            transform: rotate(24deg);
+            transition: left 0.6s cubic-bezier(0.22, 1, 0.36, 1);
+        }
+        .btn-sling:hover::after {
+            left: 140%;
+        }
+        .btn-sling:hover {
+            transform: translateY(-2px) scale(1.02);
+            box-shadow: 0 0 40px rgba(60, 230, 255, 0.68), 0 0 65px rgba(255, 60, 200, 0.35);
+        }
+        .btn-sling:active {
+            transform: scale(0.98);
+        }
+
+        @keyframes slingGradient {
+            0% { background-position: 0% 50%; }
+            50% { background-position: 100% 50%; }
+            100% { background-position: 0% 50%; }
+        }
+
+        /* Плавное проявление при скролле */
+        .reveal-up {
+            opacity: 0;
+            transform: translateY(34px) scale(0.985);
+            transition: opacity 0.8s cubic-bezier(0.16, 1, 0.3, 1), transform 0.8s cubic-bezier(0.16, 1, 0.3, 1);
+        }
+        .reveal-up.in-view {
+            opacity: 1;
+            transform: translateY(0) scale(1);
+        }
+
+        /* Анимация карточки апгрейда при перебросе */
+        @keyframes cardPop {
+            0% {
+                opacity: 0;
+                transform: translateY(20px) scale(0.92);
+            }
+            100% {
+                opacity: 1;
+                transform: translateY(0) scale(1);
+            }
+        }
+        .upgrade-pop {
+            animation: cardPop 0.45s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+        }
+
+        /* Пульсирующая рамка игровой арены */
+        .arena-shell {
+            box-shadow:
+                0 0 0 1px rgba(180, 100, 255, 0.35),
+                0 0 45px -10px rgba(60, 230, 255, 0.2),
+                inset 0 0 40px rgba(5, 6, 16, 0.9);
+        }
+
+        /* Клавиши управления */
+        .kbd-key {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            min-width: 2.15rem;
+            height: 2.15rem;
+            padding: 0 0.6rem;
+            border-radius: 0.6rem;
+            font-family: 'JetBrains Mono', monospace;
+            font-size: 0.78rem;
+            font-weight: 700;
+            color: #ebf5ff;
+            background: rgba(16, 20, 44, 0.9);
+            border: 1px solid rgba(60, 230, 255, 0.35);
+            box-shadow: 0 3px 0 rgba(60, 230, 255, 0.28);
+            transition: all 0.15s ease;
+        }
+        .kbd-key:hover, .kbd-key.active {
+            transform: translateY(2px);
+            background: rgba(60, 230, 255, 0.2);
+            border-color: #3ce6ff;
+            box-shadow: 0 1px 0 rgba(60, 230, 255, 0.6), 0 0 18px rgba(60, 230, 255, 0.45);
+        }
+
+        #arenaCanvas {
+            touch-action: none;
+            display: block;
+            width: 100%;
+            height: 100%;
+        }
+    </style>
+</head>
+<body class="custom-cursor-active antialiased selection:bg-neonCyan/30 selection:text-white">
+
+    <!-- Кастомный неоновый прицел (повторяет draw_crosshair из game.py) -->
+    <div id="neonCrosshair" class="hidden md:block" aria-hidden="true">
+        <svg id="crosshairSvg" width="34" height="34" viewBox="0 0 34 34" fill="none">
+            <circle cx="17" cy="17" r="9" stroke="#ebf5ff" stroke-width="1.3"/>
+            <line x1="17" y1="2" x2="17" y2="11" stroke="#ebf5ff" stroke-width="2" stroke-linecap="round"/>
+            <line x1="17" y1="23" x2="17" y2="32" stroke="#ebf5ff" stroke-width="2" stroke-linecap="round"/>
+            <line x1="2" y1="17" x2="11" y2="17" stroke="#ebf5ff" stroke-width="2" stroke-linecap="round"/>
+            <line x1="23" y1="17" x2="32" y2="17" stroke="#ebf5ff" stroke-width="2" stroke-linecap="round"/>
+        </svg>
+    </div>
+
+    <!-- Фоновый звёздный параллакс и туманности (как в draw_background) -->
+    <canvas id="starfieldBg" class="fixed inset-0 w-full h-full pointer-events-none z-0"></canvas>
+    <div class="fixed inset-0 arena-grid-bg pointer-events-none z-0"></div>
+    <div class="fixed -top-44 -left-44 w-[540px] h-[540px] rounded-full bg-[#230a3c]/60 blur-[145px] pointer-events-none z-0"></div>
+    <div class="fixed top-1/3 -right-44 w-[500px] h-[500px] rounded-full bg-[#081e37]/70 blur-[145px] pointer-events-none z-0"></div>
+    <div class="fixed -bottom-44 left-1/4 w-[540px] h-[540px] rounded-full bg-[#320826]/60 blur-[150px] pointer-events-none z-0"></div>
+
+    <!-- ===================================================================== -->
+    <!-- 1. ФИКСИРОВАННАЯ ШАПКА С СИНТЕЗАТОРОМ ЗВУКА                           -->
+    <!-- ===================================================================== -->
+    <header class="fixed top-0 left-0 right-0 z-50 bg-bgDeep/75 backdrop-blur-xl border-b border-white/[0.07] transition-all">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 sm:h-20 flex items-center justify-between gap-3">
+            <!-- Бренд и иконка из set_icon() в game.py -->
+            <a href="#hero" class="flex items-center gap-3 group shrink-0">
+                <div class="w-10 h-10 rounded-xl bg-bgCard border border-neonPurple/50 flex items-center justify-center shadow-[0_0_20px_rgba(60,230,255,0.3)] group-hover:border-neonCyan transition-colors">
+                    <svg class="w-6 h-6 transition-transform duration-500 group-hover:rotate-12" viewBox="0 0 32 32" fill="none">
+                        <circle cx="22" cy="10" r="6.5" stroke="#b464ff" stroke-width="2"/>
+                        <polygon points="18,18 4,28 10,20 4,12" stroke="#3ce6ff" stroke-width="2" fill="rgba(60,230,255,0.12)" stroke-linejoin="round"/>
+                        <line x1="15" y1="16" x2="20" y2="12" stroke="#3ce6ff" stroke-width="1.5" stroke-dasharray="2 2"/>
+                    </svg>
+                </div>
+                <div class="flex items-center gap-2">
+                    <span class="font-display font-black text-lg sm:text-xl tracking-wider text-neonWhite group-hover:text-neonCyan transition-colors">
+                        VOID <span class="text-neonCyan">SLING</span>
+                    </span>
+                    <span class="hidden sm:inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-mono font-semibold bg-neonCyan/10 text-neonCyan border border-neonCyan/30">
+                        v0.0.10
+                    </span>
+                </div>
+            </a>
+
+            <!-- Навигация -->
+            <nav class="hidden lg:flex items-center gap-6 text-sm font-medium text-neonGrey">
+                <a href="#arena" class="hover:text-neonCyan transition-colors py-1">Арена</a>
+                <a href="#mechanics" class="hover:text-neonCyan transition-colors py-1">Механики</a>
+                <a href="#database" class="hover:text-neonCyan transition-colors py-1">Враги и Астероиды</a>
+                <a href="#upgrades" class="hover:text-neonCyan transition-colors py-1">Апгрейды</a>
+                <a href="#engine" class="hover:text-neonCyan transition-colors py-1">Движок</a>
+                <a href="#download" class="hover:text-neonCyan transition-colors py-1">Скачать</a>
+            </nav>
+
+            <!-- Кнопка процедурного синтезатора звука + GitHub + Download -->
+            <div class="flex items-center gap-2 sm:gap-3">
+                <button id="audioToggleBtn" type="button" class="px-3 py-2 rounded-xl bg-white/[0.04] hover:bg-neonCyan/15 border border-white/10 hover:border-neonCyan/45 text-xs font-mono font-semibold text-neonGrey hover:text-neonCyan transition-all flex items-center gap-2" title="Процедурный синтезатор звука из Sound class">
+                    <span id="audioDot" class="w-2 h-2 rounded-full bg-neonGrey"></span>
+                    <span id="audioLabel">ЗВУК: ВЫКЛ</span>
+                </button>
+
+                <a href="https://github.com/DedSec801/VoidSling" target="_blank" rel="noopener noreferrer" aria-label="GitHub репозиторий" class="p-2.5 rounded-xl bg-white/[0.04] hover:bg-white/10 border border-white/10 hover:border-neonCyan/40 text-neonWhite transition-all">
+                    <svg class="w-5 h-5" fill="currentColor" viewBox="0 0 24 24">
+                        <path fill-rule="evenodd" clip-rule="evenodd" d="M12 2C6.477 2 2 6.484 2 12.017c0 4.425 2.865 8.18 6.839 9.504.5.092.682-.217.682-.483 0-.237-.008-.868-.013-1.703-2.782.605-3.369-1.343-3.369-1.343-.454-1.158-1.11-1.466-1.11-1.466-.908-.62.069-.608.069-.608 1.003.07 1.53 1.032 1.53 1.032.892 1.53 2.341 1.088 2.91.832.092-.647.35-1.088.636-1.338-2.22-.253-4.555-1.113-4.555-4.951 0-1.093.39-1.988 1.029-2.688-.103-.253-.446-1.272.098-2.65 0 0 .84-.27 2.75 1.026A9.564 9.564 0 0112 6.844c.85.004 1.705.115 2.504.337 1.909-1.296 2.747-1.027 2.747-1.027.546 1.379.202 2.398.1 2.651.64.7 1.028 1.595 1.028 2.688 0 3.848-2.339 4.695-4.566 4.943.359.309.678.92.678 1.855 0 1.338-.012 2.419-.012 2.747 0 .268.18.58.688.482A10.019 10.019 0 0022 12.017C22 6.484 17.522 2 12 2z"/>
+                    </svg>
+                </a>
+
+                <a href="https://github.com/DedSec801/VoidSling/releases/download/v0.0.10/VoidSling.v0.0.10.zip" class="btn-sling px-4 sm:px-5 py-2.5 rounded-xl font-display font-bold text-xs sm:text-sm text-bgDeep flex items-center gap-2 shrink-0">
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"/>
+                    </svg>
+                    <span>СКАЧАТЬ <span class="hidden sm:inline">EXE</span></span>
+                </a>
+            </div>
+        </div>
+    </header>
+
+    <!-- ===================================================================== -->
+    <!-- 2. HERO + ЖИВАЯ ИГРАБЕЛЬНАЯ АРЕНА VOID SLING                          -->
+    <!-- ===================================================================== -->
+    <main id="hero" class="relative z-10 pt-24 sm:pt-32 pb-16 sm:pb-24">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+
+            <!-- Верхний бейдж и заголовок -->
+            <div class="text-center max-w-4xl mx-auto mb-10 sm:mb-12">
+                <div class="inline-flex flex-wrap items-center justify-center gap-2 px-4 py-1.5 rounded-full bg-neonCyan/10 border border-neonCyan/30 text-neonCyan font-mono text-xs mb-6 shadow-[0_0_24px_rgba(60,230,255,0.18)]">
+                    <span class="w-2 h-2 rounded-full bg-neonGreen animate-ping"></span>
+                    <span>v0.0.10 LATEST</span>
+                    <span class="text-white/30">•</span>
+                    <span>BY DEDSEC801</span>
+                    <span class="text-white/30">•</span>
+                    <span>0 ВНЕШНИХ АССЕТОВ</span>
+                </div>
+
+                <h1 class="font-display font-black text-4xl sm:text-6xl lg:text-7xl tracking-tight leading-[1.06] mb-5">
+                    <span class="text-neonWhite">VOID</span>
+                    <span class="text-transparent bg-clip-text bg-gradient-to-r from-neonCyan via-neonBlue to-neonMagenta glow-cyan">SLING</span>
+                </h1>
+
+                <p class="font-display text-base sm:text-xl uppercase tracking-[0.22em] text-neonCyan/90 mb-5">
+                    гравитационная праща против роя
+                </p>
+
+                <p class="text-base sm:text-lg text-neonGrey max-w-2xl mx-auto leading-relaxed mb-8">
+                    Захватите астероид гравитационным лучом, раскрутите его по орбите движением мыши и запустите как кинетический снаряд в рой врагов. Вся неоновая графика и 13 звуковых эффектов синтезируются чистым кодом в реальном времени.
+                </p>
+
+                <!-- Главные CTA-кнопки -->
+                <div class="flex flex-col sm:flex-row items-center justify-center gap-3.5 sm:gap-4">
+                    <a href="https://github.com/DedSec801/VoidSling/releases/download/v0.0.10/VoidSling.v0.0.10.zip" class="btn-sling w-full sm:w-auto px-7 py-4 rounded-2xl font-display font-extrabold text-sm sm:text-base text-bgDeep flex items-center justify-center gap-3">
+                        <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"/>
+                        </svg>
+                        <span>СКАЧАТЬ ДЛЯ WINDOWS (12.7 МБ)</span>
+                    </a>
+
+                    <a href="#arena" class="w-full sm:w-auto px-6 py-4 rounded-2xl bg-neonCyan/10 hover:bg-neonCyan/20 border border-neonCyan/40 text-neonCyan font-display font-bold text-sm sm:text-base flex items-center justify-center gap-2.5 transition-all hover:shadow-[0_0_28px_rgba(60,230,255,0.28)]">
+                        <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                            <polygon points="5 3 19 12 5 21 5 3"/>
+                        </svg>
+                        <span>ИСПЫТАТЬ ПРАЩУ В БРАУЗЕРЕ</span>
+                    </a>
+
+                    <a href="https://github.com/DedSec801/VoidSling" target="_blank" rel="noopener noreferrer" class="w-full sm:w-auto px-6 py-4 rounded-2xl bg-white/[0.04] hover:bg-white/[0.09] border border-white/10 hover:border-white/25 text-neonWhite font-semibold text-sm sm:text-base flex items-center justify-center gap-2 transition-all">
+                        <span>Исходный код на GitHub</span>
+                        <span class="text-neonCyan">↗</span>
+                    </a>
+                </div>
+            </div>
+
+            <!-- ИНТЕРАКТИВНАЯ ИГРОВАЯ АРЕНА НА CANVAS -->
+            <div id="arena" class="scroll-mt-24 reveal-up">
+                <div class="rounded-3xl bg-bgCard/90 border border-neonPurple/40 arena-shell overflow-hidden">
+                    <!-- Верхняя панель управления ареной -->
+                    <div class="px-4 sm:px-6 py-3.5 bg-bgDeep/90 border-b border-white/10 flex flex-wrap items-center justify-between gap-3">
+                        <div class="flex items-center gap-3">
+                            <span class="inline-flex items-center gap-1.5 text-xs font-mono font-bold text-neonGreen">
+                                <span class="w-2 h-2 rounded-full bg-neonGreen animate-pulse"></span>
+                                LIVE WEB-ПРОТОТИП
+                            </span>
+                            <span class="hidden sm:inline text-xs text-neonGrey font-mono">|</span>
+                            <span class="hidden sm:inline text-xs text-neonGrey">
+                                Зажми <strong class="text-neonCyan">ЛКМ</strong> на астероиде → раскрути мышью → отпусти для броска
+                            </span>
+                        </div>
+
+                        <!-- Переключатели демо-модификаторов из UPGRADES -->
+                        <div class="flex flex-wrap items-center gap-2">
+                            <button id="modChainBtn" type="button" class="px-3 py-1.5 rounded-xl text-xs font-mono font-semibold border border-neonBlue/40 bg-neonBlue/15 text-neonBlue hover:bg-neonBlue/25 transition-all" title="Удар брошенным камнем бьёт молнией соседей">
+                                ⚡ ЦЕПНАЯ МОЛНИЯ: ВКЛ
+                            </button>
+                            <button id="modSlowBtn" type="button" class="px-3 py-1.5 rounded-xl text-xs font-mono font-semibold border border-white/15 bg-white/5 text-neonGrey hover:border-neonPurple/50 hover:text-neonPurple transition-all" title="Захват камня замедляет время вокруг">
+                                ⏳ ХРОНОЗАХВАТ: ВЫКЛ
+                            </button>
+                            <button id="resetArenaBtn" type="button" class="px-3 py-1.5 rounded-xl text-xs font-mono font-semibold border border-neonCyan/35 bg-neonCyan/10 text-neonCyan hover:bg-neonCyan/20 transition-all">
+                                ↻ НОВАЯ ВОЛНА
+                            </button>
+                        </div>
+                    </div>
+
+                    <!-- Контейнер Canvas с адаптивным соотношением -->
+                    <div id="arenaContainer" class="relative w-full h-[430px] sm:h-[540px] lg:h-[600px] bg-bgDeep select-none">
+                        <canvas id="arenaCanvas"></canvas>
+
+                        <!-- Подсказка для сенсорных экранов / первого запуска -->
+                        <div id="arenaHintBadge" class="pointer-events-none absolute bottom-3 left-3 right-3 sm:left-auto sm:right-4 sm:bottom-4 px-3.5 py-2 rounded-xl bg-bgDeep/80 backdrop-blur-md border border-white/10 text-[11px] sm:text-xs font-mono text-neonGrey flex flex-wrap items-center justify-center gap-x-4 gap-y-1">
+                            <span><strong class="text-neonCyan">WASD / Стрелки</strong> — тяга</span>
+                            <span><strong class="text-neonCyan">ЛКМ (удерж.)</strong> — гравилуч и раскрутка</span>
+                            <span><strong class="text-neonCyan">ПКМ / Пробел</strong> — рывок</span>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </main>
+
+    <!-- ===================================================================== -->
+    <!-- 3. КЛЮЧЕВЫЕ МЕХАНИКИ (3D TILT КАРТОЧКИ)                               -->
+    <!-- ===================================================================== -->
+    <section id="mechanics" class="relative z-10 py-20 sm:py-28 border-t border-white/[0.06]">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+            <div class="max-w-3xl mb-14 reveal-up">
+                <span class="font-mono text-xs uppercase tracking-[0.25em] text-neonCyan">ГЕЙМПЛЕЙНЫЙ ЦИКЛ</span>
+                <h2 class="font-display font-extrabold text-3xl sm:text-5xl text-neonWhite mt-2 mb-4">
+                    Физика вместо пулемёта
+                </h2>
+                <p class="text-neonGrey text-base sm:text-lg leading-relaxed">
+                    У вашего корабля нет бесконечного запаса снарядов. Всё оружие — это астероидное поле вокруг и гравитационный луч, превращающий угловую скорость в сокрушительный кинетический удар.
+                </p>
+            </div>
+
+            <div class="grid grid-cols-1 md:grid-cols-3 gap-6 lg:gap-8">
+                <!-- Карточка 1: Гравитационная праща -->
+                <article class="tilt-card rounded-3xl p-7 sm:p-8 reveal-up" style="--spot-color: rgba(60, 230, 255, 0.18); --border-hover: rgba(60, 230, 255, 0.5); --shadow-hover: rgba(60, 230, 255, 0.25);">
+                    <div class="w-14 h-14 rounded-2xl bg-neonCyan/10 border border-neonCyan/35 flex items-center justify-center mb-6 shadow-[0_0_24px_rgba(60,230,255,0.2)]">
+                        <svg class="w-7 h-7 text-neonCyan" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                            <circle cx="12" cy="12" r="9" stroke-dasharray="4 3"/>
+                            <circle cx="12" cy="12" r="2.5" fill="#3ce6ff"/>
+                            <circle cx="19" cy="7" r="2.5" fill="#ff8c28" stroke="none"/>
+                            <line x1="12" y1="12" x2="18" y2="8" stroke="#3ce6ff" stroke-width="2"/>
+                        </svg>
+                    </div>
+                    <h3 class="font-display font-bold text-xl text-neonWhite mb-3">Гравитационная праща</h3>
+                    <p class="text-neonGrey text-sm sm:text-base leading-relaxed mb-5">
+                        Пружинно-демпфированный луч (<code class="text-neonCyan font-mono text-xs">stiffness / damping</code>) привязывает астероид к курсору. Вращайте мышь по орбите, накапливая скорость до <strong class="text-neonWhite">1600 ед/с</strong>, и отпускайте ЛКМ для точного броска.
+                    </p>
+                    <div class="pt-4 border-t border-white/10 flex items-center justify-between text-xs font-mono text-neonCyan">
+                        <span>BASE_RANGE: 300px</span>
+                        <span>SPIN BONUS</span>
+                    </div>
+                </article>
+
+                <!-- Карточка 2: Тактический рывок и щит -->
+                <article class="tilt-card rounded-3xl p-7 sm:p-8 reveal-up" style="transition-delay: 100ms; --spot-color: rgba(80, 255, 150, 0.16); --border-hover: rgba(80, 255, 150, 0.5); --shadow-hover: rgba(80, 255, 150, 0.22);">
+                    <div class="w-14 h-14 rounded-2xl bg-neonGreen/10 border border-neonGreen/35 flex items-center justify-center mb-6 shadow-[0_0_24px_rgba(80,255,150,0.2)]">
+                        <svg class="w-7 h-7 text-neonGreen" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                            <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>
+                            <path d="M9 12l2 2 4-4" stroke="#3ce6ff"/>
+                        </svg>
+                    </div>
+                    <h3 class="font-display font-bold text-xl text-neonWhite mb-3">Рывок и энергощит</h3>
+                    <p class="text-neonGrey text-sm sm:text-base leading-relaxed mb-5">
+                        Импульсный рывок (<strong class="text-neonWhite">ПКМ / Пробел</strong>) разгоняет корабль до <strong class="text-neonWhite">980 ед/с</strong> и даёт <strong class="text-neonGreen">0.32 с неуязвимости</strong> для прорыва сквозь лазеры снайперов. Энергощит автоматически восстанавливается через 5 секунд без урона.
+                    </p>
+                    <div class="pt-4 border-t border-white/10 flex items-center justify-between text-xs font-mono text-neonGreen">
+                        <span>INVULN: 0.32s</span>
+                        <span>CD: 1.8s</span>
+                    </div>
+                </article>
+
+                <!-- Карточка 3: Комбо и цепные реакции -->
+                <article class="tilt-card rounded-3xl p-7 sm:p-8 reveal-up" style="transition-delay: 200ms; --spot-color: rgba(255, 140, 40, 0.18); --border-hover: rgba(255, 140, 40, 0.5); --shadow-hover: rgba(255, 140, 40, 0.25);">
+                    <div class="w-14 h-14 rounded-2xl bg-neonOrange/10 border border-neonOrange/35 flex items-center justify-center mb-6 shadow-[0_0_24px_rgba(255,140,40,0.2)]">
+                        <svg class="w-7 h-7 text-neonOrange" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                            <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/>
+                        </svg>
+                    </div>
+                    <h3 class="font-display font-bold text-xl text-neonWhite mb-3">Комбо x10 и детонация</h3>
+                    <p class="text-neonGrey text-sm sm:text-base leading-relaxed mb-5">
+                        Чем выше скорость брошенного камня в момент попадания, тем быстрее растёт множитель очков — вплоть до <strong class="text-neonOrange">КОМБО x10.0</strong>. Подрывайте нестабильные <em>Volatile</em>-астероиды, запуская цепную реакцию по всей группе врагов.
+                    </p>
+                    <div class="pt-4 border-t border-white/10 flex items-center justify-between text-xs font-mono text-neonOrange">
+                        <span>MULTIPLIER: MAX x10.0</span>
+                        <span>BLAST R: 165px</span>
+                    </div>
+                </article>
+            </div>
+        </div>
+    </section>
+
+    <!-- ===================================================================== -->
+    <!-- 4. ТАКТИЧЕСКАЯ БАЗА: АСТЕРОИДЫ И КЛАССЫ ВРАГОВ                        -->
+    <!-- ===================================================================== -->
+    <section id="database" class="relative z-10 py-20 sm:py-28 border-t border-white/[0.06]">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+            <div class="flex flex-col md:flex-row md:items-end justify-between gap-6 mb-14 reveal-up">
+                <div>
+                    <span class="font-mono text-xs uppercase tracking-[0.25em] text-neonMagenta">ТАКТИЧЕСКИЙ РЕЕСТР</span>
+                    <h2 class="font-display font-extrabold text-3xl sm:text-5xl text-neonWhite mt-2">
+                        Снаряды и противники
+                    </h2>
+                </div>
+                <p class="text-neonGrey text-sm sm:text-base max-w-md">
+                    Каждый тип астероида имеет собственную массу, инерцию и прочность, а каждый класс роя требует отдельной тактики.
+                </p>
+            </div>
+
+            <!-- Подзаголовок: 3 типа астероидов -->
+            <h3 class="font-display font-bold text-lg text-neonCyan uppercase tracking-wider mb-6 flex items-center gap-3 reveal-up">
+                <span class="w-8 h-[2px] bg-neonCyan"></span>
+                Типы астероидов (ASTEROID_TYPES)
+            </h3>
+
+            <div class="grid grid-cols-1 md:grid-cols-3 gap-6 mb-16">
+                <!-- Малый -->
+                <div class="tilt-card rounded-3xl p-6 reveal-up" style="--spot-color: rgba(120, 190, 255, 0.16); --border-hover: rgba(120, 190, 255, 0.5);">
+                    <div class="flex items-center justify-between mb-5">
+                        <span class="px-3 py-1 rounded-full text-xs font-mono font-bold bg-[#78beff]/15 text-[#78beff] border border-[#78beff]/35">
+                            SMALL • R=16
+                        </span>
+                        <span class="text-xs font-mono text-neonGrey">МАССА: 1.0</span>
+                    </div>
+                    <div class="h-32 rounded-2xl bg-bgDeep/80 border border-white/5 flex items-center justify-center mb-5">
+                        <canvas class="entity-preview" data-entity="ast_small" width="140" height="110"></canvas>
+                    </div>
+                    <h4 class="font-display font-bold text-lg text-neonWhite mb-2">Малый астероид</h4>
+                    <p class="text-sm text-neonGrey leading-relaxed">
+                        Мгновенно раскручивается лучом до предельной скорости. Идеален для быстрых точечных ударов по перехватчикам и снайперам, но отскакивает от лобового щита щитоносца.
+                    </p>
+                </div>
+
+                <!-- Средний -->
+                <div class="tilt-card rounded-3xl p-6 reveal-up" style="transition-delay: 90ms; --spot-color: rgba(170, 130, 255, 0.18); --border-hover: rgba(170, 130, 255, 0.55);">
+                    <div class="flex items-center justify-between mb-5">
+                        <span class="px-3 py-1 rounded-full text-xs font-mono font-bold bg-[#aa82ff]/15 text-[#aa82ff] border border-[#aa82ff]/35">
+                            MEDIUM • R=31
+                        </span>
+                        <span class="text-xs font-mono text-neonGrey">МАССА: 3.2</span>
+                    </div>
+                    <div class="h-32 rounded-2xl bg-bgDeep/80 border border-white/5 flex items-center justify-center mb-5">
+                        <canvas class="entity-preview" data-entity="ast_medium" width="140" height="110"></canvas>
+                    </div>
+                    <h4 class="font-display font-bold text-lg text-neonWhite mb-2">Тяжёлый монолит</h4>
+                    <p class="text-sm text-neonGrey leading-relaxed">
+                        Высокая масса и двойной контур. <strong class="text-neonWhite">Пробивает фронтальный щит</strong> щитоносцев насквозь, сминает несколько врагов подряд и при разрушении раскалывается на 2 малых камня.
+                    </p>
+                </div>
+
+                <!-- Volatile -->
+                <div class="tilt-card rounded-3xl p-6 reveal-up" style="transition-delay: 180ms; --spot-color: rgba(255, 150, 40, 0.2); --border-hover: rgba(255, 150, 40, 0.6);">
+                    <div class="flex items-center justify-between mb-5">
+                        <span class="px-3 py-1 rounded-full text-xs font-mono font-bold bg-neonOrange/15 text-neonOrange border border-neonOrange/40">
+                            VOLATILE • R=22
+                        </span>
+                        <span class="text-xs font-mono text-neonOrange">ДЕТОНАЦИЯ</span>
+                    </div>
+                    <div class="h-32 rounded-2xl bg-bgDeep/80 border border-white/5 flex items-center justify-center mb-5">
+                        <canvas class="entity-preview" data-entity="ast_volatile" width="140" height="110"></canvas>
+                    </div>
+                    <h4 class="font-display font-bold text-lg text-neonWhite mb-2">Нестабильный заряд</h4>
+                    <p class="text-sm text-neonGrey leading-relaxed">
+                        Пульсирующее оранжевое ядро взрывается при сильном ударе в радиусе <strong class="text-neonOrange">165 px</strong>, нанося 70 ед. урона по площади и вызывая цепную детонацию соседних зарядов.
+                    </p>
+                </div>
+            </div>
+
+            <!-- Подзаголовок: 3 класса врагов -->
+            <h3 class="font-display font-bold text-lg text-neonRed uppercase tracking-wider mb-6 flex items-center gap-3 reveal-up">
+                <span class="w-8 h-[2px] bg-neonRed"></span>
+                Классы роя (Enemy.STATS)
+            </h3>
+
+            <div class="grid grid-cols-1 md:grid-cols-3 gap-6">
+                <!-- Перехватчик -->
+                <div class="tilt-card rounded-3xl p-6 reveal-up" style="--spot-color: rgba(255, 70, 80, 0.18); --border-hover: rgba(255, 70, 80, 0.55);">
+                    <div class="flex items-center justify-between mb-5">
+                        <span class="px-3 py-1 rounded-full text-xs font-mono font-bold bg-neonRed/15 text-neonRed border border-neonRed/35">
+                            INTERCEPTOR
+                        </span>
+                        <span class="text-xs font-mono text-neonYellow">+100 ОЧКОВ</span>
+                    </div>
+                    <div class="h-32 rounded-2xl bg-bgDeep/80 border border-white/5 flex items-center justify-center mb-5">
+                        <canvas class="entity-preview" data-entity="enemy_interceptor" width="140" height="110"></canvas>
+                    </div>
+                    <h4 class="font-display font-bold text-lg text-neonWhite mb-2">Перехватчик</h4>
+                    <p class="text-sm text-neonGrey leading-relaxed">
+                        Стремительный красный клин. Просчитывает упреждение по вектору вашей скорости и атакует тараном. Легко сбивается на встречном курсе разогнанным астероидом.
+                    </p>
+                </div>
+
+                <!-- Снайпер -->
+                <div class="tilt-card rounded-3xl p-6 reveal-up" style="transition-delay: 90ms; --spot-color: rgba(255, 60, 200, 0.18); --border-hover: rgba(255, 60, 200, 0.55);">
+                    <div class="flex items-center justify-between mb-5">
+                        <span class="px-3 py-1 rounded-full text-xs font-mono font-bold bg-neonMagenta/15 text-neonMagenta border border-neonMagenta/35">
+                            SNIPER
+                        </span>
+                        <span class="text-xs font-mono text-neonYellow">+175 ОЧКОВ</span>
+                    </div>
+                    <div class="h-32 rounded-2xl bg-bgDeep/80 border border-white/5 flex items-center justify-center mb-5">
+                        <canvas class="entity-preview" data-entity="enemy_sniper" width="140" height="110"></canvas>
+                    </div>
+                    <h4 class="font-display font-bold text-lg text-neonWhite mb-2">Лазерный снайпер</h4>
+                    <p class="text-sm text-neonGrey leading-relaxed">
+                        Держит дистанцию и за <strong class="text-neonMagenta">1.35 с</strong> до выстрела чертит линию прицеливания. Главное правило: <strong class="text-neonWhite">астероиды перекрывают его луч</strong> — используйте их как живой щит!
+                    </p>
+                </div>
+
+                <!-- Щитоносец -->
+                <div class="tilt-card rounded-3xl p-6 reveal-up" style="transition-delay: 180ms; --spot-color: rgba(255, 220, 70, 0.18); --border-hover: rgba(255, 220, 70, 0.55);">
+                    <div class="flex items-center justify-between mb-5">
+                        <span class="px-3 py-1 rounded-full text-xs font-mono font-bold bg-neonYellow/15 text-neonYellow border border-neonYellow/35">
+                            SHIELDER • ВОЛНА 3+
+                        </span>
+                        <span class="text-xs font-mono text-neonYellow">+300 ОЧКОВ</span>
+                    </div>
+                    <div class="h-32 rounded-2xl bg-bgDeep/80 border border-white/5 flex items-center justify-center mb-5">
+                        <canvas class="entity-preview" data-entity="enemy_shielder" width="140" height="110"></canvas>
+                    </div>
+                    <h4 class="font-display font-bold text-lg text-neonWhite mb-2">Щитоносец</h4>
+                    <p class="text-sm text-neonGrey leading-relaxed">
+                        Тяжёлый гексагон с лобовой энергодугой <strong class="text-neonCyan">70°</strong>, отражающей лёгкие снаряды и выстрелы турели. Заходите ему во фланг или проламывайте защиту тяжёлым средним астероидом.
+                    </p>
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <!-- ===================================================================== -->
+    <!-- 5. ИНТЕРАКТИВНЫЙ СИМУЛЯТОР АПГРЕЙДОВ ПОСЛЕ ВОЛНЫ                      -->
+    <!-- ===================================================================== -->
+    <section id="upgrades" class="relative z-10 py-20 sm:py-28 border-t border-white/[0.06]">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+            <div class="flex flex-col md:flex-row md:items-end justify-between gap-6 mb-12 reveal-up">
+                <div>
+                    <span class="font-mono text-xs uppercase tracking-[0.25em] text-neonGreen">ПРОГРЕССИЯ МЕЖДУ ВОЛНАМИ</span>
+                    <h2 class="font-display font-extrabold text-3xl sm:text-5xl text-neonWhite mt-2 mb-3">
+                        Симулятор апгрейдов
+                    </h2>
+                    <p class="text-neonGrey text-sm sm:text-base max-w-xl">
+                        После зачистки каждой волны игра предлагает 3 случайных улучшения из 7 доступных. Попробуйте выбрать карточку кликом или клавишами <kbd class="kbd-key">1</kbd> <kbd class="kbd-key">2</kbd> <kbd class="kbd-key">3</kbd>.
+                    </p>
+                </div>
+
+                <div class="flex items-center gap-3">
+                    <button id="rerollUpgradesBtn" type="button" class="px-5 py-3 rounded-2xl bg-neonGreen/15 hover:bg-neonGreen/25 border border-neonGreen/45 text-neonGreen font-display font-bold text-xs sm:text-sm flex items-center gap-2 transition-all hover:shadow-[0_0_24px_rgba(80,255,150,0.25)]">
+                        <span>🎲 ПЕРЕБРОСИТЬ КАРТЫ (ROLL 3)</span>
+                    </button>
+                </div>
+            </div>
+
+            <!-- 3 карточки выбора как в draw_upgrade() -->
+            <div id="upgradeCardsGrid" class="grid grid-cols-1 md:grid-cols-3 gap-6 mb-10 reveal-up">
+                <!-- Генерируется скриптом с вращающимися полигонами из game.py -->
+            </div>
+
+            <!-- Статус выбранного апгрейда и полный список 7 модулей -->
+            <div class="rounded-2xl bg-bgCard/80 border border-white/10 p-5 sm:p-6 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 reveal-up">
+                <div>
+                    <div class="text-xs font-mono text-neonGrey uppercase mb-1">Активная конфигурация корабля:</div>
+                    <div id="activeUpgradesBar" class="flex flex-wrap gap-2 text-xs font-mono">
+                        <span class="px-2.5 py-1 rounded-lg bg-white/5 text-neonGrey">Выберите любую карту выше для теста</span>
+                    </div>
+                </div>
+                <button id="resetUpgradesBtn" type="button" class="text-xs font-mono text-neonGrey hover:text-neonCyan underline underline-offset-4 shrink-0">
+                    Сбросить уровни
+                </button>
+            </div>
+        </div>
+    </section>
+
+    <!-- ===================================================================== -->
+    <!-- 6. ПОД КАПОТОМ: АРХИТЕКТУРА И ЧИСТЫЙ КОД                             -->
+    <!-- ===================================================================== -->
+    <section id="engine" class="relative z-10 py-20 sm:py-28 border-t border-white/[0.06]">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+            <div class="max-w-3xl mb-14 reveal-up">
+                <span class="font-mono text-xs uppercase tracking-[0.25em] text-neonPurple">PURE CODE CRAFTSMANSHIP</span>
+                <h2 class="font-display font-extrabold text-3xl sm:text-5xl text-neonWhite mt-2 mb-4">
+                    Ни одного внешнего файла
+                </h2>
+                <p class="text-neonGrey text-base sm:text-lg leading-relaxed">
+                    Весь проект умещается в один модуль <code class="text-neonCyan font-mono">game.py</code>. Никаких спрайтов, текстур, шрифтовых атласов или WAV-сэмплов — всё вычисляется математически при запуске.
+                </p>
+            </div>
+
+            <!-- 4 метрики движка -->
+            <div class="grid grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-6 mb-10 reveal-up">
+                <div class="tilt-card rounded-2xl p-6 text-center">
+                    <div class="font-display font-black text-3xl sm:text-4xl text-neonCyan glow-cyan mb-1">0 КБ</div>
+                    <div class="text-xs font-mono text-neonGrey uppercase">Внешних текстур и звуков</div>
+                </div>
+                <div class="tilt-card rounded-2xl p-6 text-center">
+                    <div class="font-display font-black text-3xl sm:text-4xl text-neonMagenta glow-magenta mb-1">13 SFX</div>
+                    <div class="text-xs font-mono text-neonGrey uppercase">Синтез 22 050 Гц в памяти</div>
+                </div>
+                <div class="tilt-card rounded-2xl p-6 text-center">
+                    <div class="font-display font-black text-3xl sm:text-4xl text-neonYellow glow-yellow mb-1">100 Гц</div>
+                    <div class="text-xs font-mono text-neonGrey uppercase">Подшаги физики пращи</div>
+                </div>
+                <div class="tilt-card rounded-2xl p-6 text-center">
+                    <div class="font-display font-black text-3xl sm:text-4xl text-neonGreen mb-1">12.7 МБ</div>
+                    <div class="text-xs font-mono text-neonGrey uppercase">Портативный релиз Windows</div>
+                </div>
+            </div>
+
+            <!-- Технические особенности -->
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-6 reveal-up">
+                <div class="tilt-card rounded-3xl p-7">
+                    <h3 class="font-display font-bold text-lg text-neonCyan mb-3 flex items-center gap-2">
+                        <span>◈</span> Аддитивный неоновый рендер (BLEND_ADD)
+                    </h3>
+                    <p class="text-sm text-neonGrey leading-relaxed">
+                        Свечение звёзд, астероидов, гравилуча и взрывов формируется через процедурный кэш радиальных градиентов <code class="text-neonWhite font-mono">glow_sprite()</code> с аддитивным смешиванием цветов и многослойной обводкой полигонов <code class="text-neonWhite font-mono">neon_poly()</code>.
+                    </p>
+                </div>
+
+                <div class="tilt-card rounded-3xl p-7">
+                    <h3 class="font-display font-bold text-lg text-neonMagenta mb-3 flex items-center gap-2">
+                        <span>◈</span> Процедурный аудиодвижок на array + math
+                    </h3>
+                    <p class="text-sm text-neonGrey leading-relaxed">
+                        Бесшовный 1-секундный гул гравитационного луча с фазовой модуляцией (<code class="text-neonWhite font-mono">62 Гц + 124 Гц</code>), частотные свипы рывка и броска, фильтрованный шум взрывов и арпеджио апгрейдов генерятся прямо в байтовый буфер <code class="text-neonWhite font-mono">pygame.mixer.Sound</code>.
+                    </p>
+                </div>
+
+                <div class="tilt-card rounded-3xl p-7">
+                    <h3 class="font-display font-bold text-lg text-neonYellow mb-3 flex items-center gap-2">
+                        <span>◈</span> Независимость от раскладки (Scancode)
+                    </h3>
+                    <p class="text-sm text-neonGrey leading-relaxed">
+                        Управление считывается по физическим <code class="text-neonWhite font-mono">event.scancode</code> (26, 22, 4, 7), поэтому <strong class="text-neonWhite">WASD</strong> мгновенно работает даже при включённой русской раскладке клавиатуры без необходимости переключать язык.
+                    </p>
+                </div>
+
+                <div class="tilt-card rounded-3xl p-7">
+                    <h3 class="font-display font-bold text-lg text-neonGreen mb-3 flex items-center gap-2">
+                        <span>◈</span> Адаптивное окно и автосохранение рекорда
+                    </h3>
+                    <p class="text-sm text-neonGrey leading-relaxed">
+                        Поддержка DPI-масштабирования Windows, свободного ресайза окна и полноэкранного режима по <code class="text-neonWhite font-mono">F11</code>. Лучший счёт и волна сохраняются в <code class="text-neonWhite font-mono">voidsling_record.json</code> рядом с <code class="text-neonWhite font-mono">.exe</code> или в <code class="text-neonWhite font-mono">%APPDATA%\VoidSling</code>.
+                    </p>
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <!-- ===================================================================== -->
+    <!-- 7. СЕКЦИЯ СКАЧИВАНИЯ И ШПАРГАЛКА ПО УПРАВЛЕНИЮ                        -->
+    <!-- ===================================================================== -->
+    <section id="download" class="relative z-10 py-20 sm:py-28 border-t border-white/[0.06]">
+        <div class="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 reveal-up">
+            <div class="rounded-3xl bg-gradient-to-br from-[#0e132c] via-[#090c1d] to-[#160a24] border border-neonCyan/40 p-7 sm:p-12 shadow-[0_0_60px_rgba(60,230,255,0.16)] relative overflow-hidden">
+                <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-8">
+                    <div class="max-w-xl">
+                        <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-neonGreen/15 border border-neonGreen/40 text-neonGreen font-mono text-xs font-bold mb-4">
+                            <span>RELEASE v0.0.10</span>
+                            <span>•</span>
+                            <span>WINDOWS x64</span>
+                        </div>
+                        <h2 class="font-display font-black text-3xl sm:text-4xl text-neonWhite mb-3">
+                            Готово к запуску без установки
+                        </h2>
+                        <p class="text-neonGrey text-sm sm:text-base leading-relaxed mb-6">
+                            Скачайте архив <code class="text-neonCyan font-mono">VoidSling.v0.0.10.zip</code> (12.7 МБ), распакуйте в любую папку и запустите <code class="text-neonWhite font-mono">VoidSling.exe</code>. Установка Python или дополнительных библиотек не требуется.
+                        </p>
+
+                        <div class="flex flex-col sm:flex-row items-stretch sm:items-center gap-3.5">
+                            <a href="https://github.com/DedSec801/VoidSling/releases/download/v0.0.10/VoidSling.v0.0.10.zip" class="btn-sling px-7 py-4 rounded-2xl font-display font-extrabold text-sm sm:text-base text-bgDeep flex items-center justify-center gap-2.5">
+                                <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24">
+                                    <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"/>
+                                </svg>
+                                <span>СКАЧАТЬ VoidSling.v0.0.10.zip</span>
+                            </a>
+                            <a href="https://github.com/DedSec801/VoidSling/releases" target="_blank" rel="noopener noreferrer" class="px-5 py-4 rounded-2xl bg-white/5 hover:bg-white/10 border border-white/15 text-neonWhite font-mono text-xs sm:text-sm font-semibold flex items-center justify-center gap-2 transition-all">
+                                <span>Все релизы и патчи</span>
+                                <span>↗</span>
+                            </a>
+                        </div>
+                    </div>
+
+                    <!-- Шпаргалка по клавишам из draw_menu() -->
+                    <div class="lg:w-80 rounded-2xl bg-bgDeep/85 border border-white/10 p-5 space-y-3 shrink-0">
+                        <div class="font-display font-bold text-xs uppercase tracking-wider text-neonCyan mb-2">
+                            Управление в игре
+                        </div>
+                        <div class="flex items-center justify-between text-xs">
+                            <span class="text-neonGrey">Тяга корабля</span>
+                            <div class="flex gap-1"><span class="kbd-key">W</span><span class="kbd-key">A</span><span class="kbd-key">S</span><span class="kbd-key">D</span></div>
+                        </div>
+                        <div class="flex items-center justify-between text-xs">
+                            <span class="text-neonGrey">Гравилуч / бросок</span>
+                            <span class="kbd-key">ЛКМ</span>
+                        </div>
+                        <div class="flex items-center justify-between text-xs">
+                            <span class="text-neonGrey">Импульсный рывок</span>
+                            <div class="flex gap-1"><span class="kbd-key">ПКМ</span><span class="kbd-key">SPACE</span></div>
+                        </div>
+                        <div class="flex items-center justify-between text-xs">
+                            <span class="text-neonGrey">Выбор апгрейда</span>
+                            <div class="flex gap-1"><span class="kbd-key">1</span><span class="kbd-key">2</span><span class="kbd-key">3</span></div>
+                        </div>
+                        <div class="flex items-center justify-between text-xs">
+                            <span class="text-neonGrey">Полный экран / пауза</span>
+                            <div class="flex gap-1"><span class="kbd-key">F11</span><span class="kbd-key">ESC</span></div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <!-- Подвал -->
+    <footer class="relative z-10 border-t border-white/[0.07] py-10 bg-bgDeep/90">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex flex-col sm:flex-row items-center justify-between gap-4 text-xs font-mono text-neonGrey">
+            <div class="flex items-center gap-2">
+                <span class="font-display font-bold text-neonWhite">VOID SLING</span>
+                <span>•</span>
+                <span>Автор: <a href="https://github.com/DedSec801" target="_blank" rel="noopener noreferrer" class="text-neonCyan hover:underline">DedSec801</a></span>
+                <span>•</span>
+                <span>MIT License</span>
+            </div>
+            <div>
+                Вся графика и звук созданы процедурным кодом • v0.0.10
+            </div>
+        </div>
+    </footer>
+
+    <!-- ===================================================================== -->
+    <!-- ИНТЕРАКТИВНЫЕ СКРИПТЫ: СИНТЕЗАТОР ЗВУКА, CANVAS-АРЕНА, ПРЕВЬЮ, КАРТЫ   -->
+    <!-- ===================================================================== -->
+    <script>
+    (function () {
+        "use strict";
+
+        const TAU = Math.PI * 2;
+        const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+        const rand = (lo, hi) => lo + Math.random() * (hi - lo);
+
+        // -----------------------------------------------------------------
+        // 1. ПРОЦЕДУРНЫЙ WEB AUDIO СИНТЕЗАТОР (АНАЛОГ Sound ИЗ game.py)
+        // -----------------------------------------------------------------
+        class VoidSynth {
+            constructor() {
+                this.ctx = null;
+                this.enabled = false;
+                this.humOsc1 = null;
+                this.humOsc2 = null;
+                this.humGain = null;
+                this.humActive = false;
+                this.lastPlay = {};
+            }
+
+            toggle() {
+                if (!this.enabled) {
+                    if (!this.ctx) {
+                        const AudioCtx = window.AudioContext || window.webkitAudioContext;
+                        if (!AudioCtx) return false;
+                        this.ctx = new AudioCtx();
+                    }
+                    if (this.ctx.state === "suspended") {
+                        this.ctx.resume();
+                    }
+                    this.enabled = true;
+                    this._initHum();
+                    this.play("upgrade");
+                } else {
+                    this.enabled = false;
+                    this.setHum(false);
+                }
+                return this.enabled;
+            }
+
+            _initHum() {
+                if (this.humGain || !this.ctx) return;
+                const now = this.ctx.currentTime;
+                this.humGain = this.ctx.createGain();
+                this.humGain.gain.setValueAtTime(0.0001, now);
+                this.humGain.connect(this.ctx.destination);
+
+                this.humOsc1 = this.ctx.createOscillator();
+                this.humOsc1.type = "sine";
+                this.humOsc1.frequency.setValueAtTime(62, now);
+
+                this.humOsc2 = this.ctx.createOscillator();
+                this.humOsc2.type = "triangle";
+                this.humOsc2.frequency.setValueAtTime(124, now);
+
+                const subGain = this.ctx.createGain();
+                subGain.gain.setValueAtTime(0.35, now);
+
+                this.humOsc1.connect(this.humGain);
+                this.humOsc2.connect(subGain);
+                subGain.connect(this.humGain);
+
+                this.humOsc1.start(now);
+                this.humOsc2.start(now);
+            }
+
+            setHum(active) {
+                if (!this.ctx || !this.humGain) return;
+                const want = Boolean(active && this.enabled);
+                if (want === this.humActive) return;
+                this.humActive = want;
+                const now = this.ctx.currentTime;
+                this.humGain.gain.cancelScheduledValues(now);
+                this.humGain.gain.setTargetAtTime(want ? 0.08 : 0.0001, now, 0.05);
+            }
+
+            play(name) {
+                if (!this.enabled || !this.ctx) return;
+                const now = this.ctx.currentTime;
+                if (now - (this.lastPlay[name] || -1) < 0.045) return;
+                this.lastPlay[name] = now;
+
+                if (name === "grab") {
+                    this._sweep(420, 780, 0.09, "sine", 0.14);
+                } else if (name === "throw") {
+                    this._sweep(150, 520, 0.16, "sine", 0.16);
+                } else if (name === "dash") {
+                    this._sweep(280, 900, 0.22, "triangle", 0.15);
+                    this._noise(0.2, 0.12);
+                } else if (name === "hit") {
+                    this._sweep(190, 50, 0.18, "sine", 0.18);
+                    this._noise(0.16, 0.14);
+                } else if (name === "boom") {
+                    this._sweep(105, 28, 0.65, "sawtooth", 0.2);
+                    this._noise(0.6, 0.22);
+                } else if (name === "zap") {
+                    this._sweep(880, 220, 0.14, "square", 0.09);
+                } else if (name === "laser") {
+                    this._sweep(1500, 180, 0.22, "square", 0.11);
+                } else if (name === "clink") {
+                    this._tone(1730, 0.11, "sine", 0.1);
+                    this._tone(2410, 0.11, "sine", 0.08);
+                } else if (name === "upgrade") {
+                    const notes = [523, 659, 784, 1047];
+                    notes.forEach((freq, idx) => {
+                        this._tone(freq, 0.14, "sine", 0.11, now + idx * 0.09);
+                    });
+                }
+            }
+
+            _sweep(f0, f1, dur, type, vol) {
+                const now = this.ctx.currentTime;
+                const osc = this.ctx.createOscillator();
+                const gain = this.ctx.createGain();
+                osc.type = type;
+                osc.frequency.setValueAtTime(f0, now);
+                osc.frequency.exponentialRampToValueAtTime(Math.max(20, f1), now + dur);
+                gain.gain.setValueAtTime(vol, now);
+                gain.gain.exponentialRampToValueAtTime(0.0001, now + dur);
+                osc.connect(gain);
+                gain.connect(this.ctx.destination);
+                osc.start(now);
+                osc.stop(now + dur);
+            }
+
+            _tone(freq, dur, type, vol, startAt) {
+                const start = startAt || this.ctx.currentTime;
+                const osc = this.ctx.createOscillator();
+                const gain = this.ctx.createGain();
+                osc.type = type;
+                osc.frequency.setValueAtTime(freq, start);
+                gain.gain.setValueAtTime(vol, start);
+                gain.gain.exponentialRampToValueAtTime(0.0001, start + dur);
+                osc.connect(gain);
+                gain.connect(this.ctx.destination);
+                osc.start(start);
+                osc.stop(start + dur);
+            }
+
+            _noise(dur, vol) {
+                const now = this.ctx.currentTime;
+                const bufferSize = Math.floor(this.ctx.sampleRate * dur);
+                const buffer = this.ctx.createBuffer(1, bufferSize, this.ctx.sampleRate);
+                const data = buffer.getChannelData(0);
+                for (let i = 0; i < bufferSize; i++) {
+                    data[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / bufferSize, 2);
+                }
+                const src = this.ctx.createBufferSource();
+                src.buffer = buffer;
+                const gain = this.ctx.createGain();
+                gain.gain.setValueAtTime(vol, now);
+                gain.gain.exponentialRampToValueAtTime(0.0001, now + dur);
+                src.connect(gain);
+                gain.connect(this.ctx.destination);
+                src.start(now);
+            }
+        }
+
+        const synth = new VoidSynth();
+        const audioBtn = document.getElementById("audioToggleBtn");
+        const audioDot = document.getElementById("audioDot");
+        const audioLabel = document.getElementById("audioLabel");
+
+        audioBtn.addEventListener("click", () => {
+            const on = synth.toggle();
+            audioLabel.textContent = on ? "ЗВУК: ВКЛ" : "ЗВУК: ВЫКЛ";
+            audioDot.className = on
+                ? "w-2 h-2 rounded-full bg-neonGreen shadow-[0_0_8px_#50ff96]"
+                : "w-2 h-2 rounded-full bg-neonGrey";
+            audioBtn.classList.toggle("border-neonGreen/50", on);
+            audioBtn.classList.toggle("text-neonGreen", on);
+        });
+
+        // -----------------------------------------------------------------
+        // 2. КАСТОМНЫЙ НЕОНОВЫЙ ПРИЦЕЛ И 3D TILT КАРТОЧКИ
+        // -----------------------------------------------------------------
+        const crosshair = document.getElementById("neonCrosshair");
+        const crosshairSvg = document.getElementById("crosshairSvg");
+        let mouseDownGlobal = false;
+
+        if (window.matchMedia("(pointer: fine)").matches && crosshair) {
+            window.addEventListener("mousemove", (e) => {
+                crosshair.style.transform = `translate3d(${e.clientX - 17}px, ${e.clientY - 17}px, 0)`;
+            }, { passive: true });
+
+            window.addEventListener("mousedown", () => {
+                mouseDownGlobal = true;
+                updateCrosshairStyle(true);
+            });
+            window.addEventListener("mouseup", () => {
+                mouseDownGlobal = false;
+                updateCrosshairStyle(false);
+            });
+
+            document.querySelectorAll("a, button").forEach((el) => {
+                el.addEventListener("mouseenter", () => updateCrosshairStyle(true));
+                el.addEventListener("mouseleave", () => updateCrosshairStyle(mouseDownGlobal));
+            });
+        }
+
+        function updateCrosshairStyle(active) {
+            if (!crosshairSvg) return;
+            const stroke = active ? "#3ce6ff" : "#ebf5ff";
+            crosshairSvg.querySelectorAll("circle, line").forEach((node) => {
+                node.setAttribute("stroke", stroke);
+            });
+            crosshairSvg.style.transform = active ? "scale(1.16) rotate(45deg)" : "scale(1) rotate(0deg)";
+            crosshairSvg.style.transition = "transform 0.16s ease";
+        }
+
+        // 3D Tilt + световое пятно за курсором
+        document.querySelectorAll(".tilt-card").forEach((card) => {
+            card.addEventListener("mousemove", (e) => {
+                const rect = card.getBoundingClientRect();
+                const x = e.clientX - rect.left;
+                const y = e.clientY - rect.top;
+                card.style.setProperty("--mx", `${x}px`);
+                card.style.setProperty("--my", `${y}px`);
+                const rx = ((y / rect.height) - 0.5) * -7;
+                const ry = ((x / rect.width) - 0.5) * 7;
+                card.style.transform = `perspective(900px) rotateX(${rx}deg) rotateY(${ry}deg) translateY(-4px)`;
+            });
+            card.addEventListener("mouseleave", () => {
+                card.style.transform = "";
+            });
+        });
+
+        // Scroll Reveal
+        const revealObserver = new IntersectionObserver((entries) => {
+            entries.forEach((entry) => {
+                if (entry.isIntersecting) {
+                    entry.target.classList.add("in-view");
+                    revealObserver.unobserve(entry.target);
+                }
+            });
+        }, { threshold: 0.12 });
+
+        document.querySelectorAll(".reveal-up").forEach((el) => revealObserver.observe(el));
+
+        // -----------------------------------------------------------------
+        // 3. ФОНОВОЕ ЗВЁЗДНОЕ НЕБО С ПАРАЛЛАКСОМ (3 СЛОЯ КАК В game.py)
+        // -----------------------------------------------------------------
+        const bgCanvas = document.getElementById("starfieldBg");
+        const bgCtx = bgCanvas.getContext("2d");
+        let bgW = 0, bgH = 0;
+        const bgStars = [];
+
+        function resizeBg() {
+            bgW = bgCanvas.width = window.innerWidth;
+            bgH = bgCanvas.height = window.innerHeight;
+            if (bgStars.length === 0) {
+                const layers = [
+                    { factor: 0.12, count: 110, size: 1.1, alpha: 0.45 },
+                    { factor: 0.30, count: 65, size: 1.5, alpha: 0.75 },
+                    { factor: 0.55, count: 35, size: 2.1, alpha: 1.0 }
+                ];
+                const tints = ["#bed2ff", "#ffdcf0", "#c8fffa"];
+                layers.forEach((l) => {
+                    for (let i = 0; i < l.count; i++) {
+                        bgStars.push({
+                            x: Math.random() * 2500,
+                            y: Math.random() * 2500,
+                            factor: l.factor,
+                            size: l.size,
+                            alpha: l.alpha * rand(0.5, 1.0),
+                            color: tints[i % tints.length]
+                        });
+                    }
+                });
+            }
+        }
+        window.addEventListener("resize", resizeBg);
+        resizeBg();
+
+        function renderBg(t) {
+            bgCtx.clearRect(0, 0, bgW, bgH);
+            const scrollY = window.scrollY || 0;
+            const driftX = t * 0.015;
+            for (let i = 0; i < bgStars.length; i++) {
+                const s = bgStars[i];
+                const px = ((s.x - driftX * s.factor * 60) % bgW + bgW) % bgW;
+                const py = ((s.y - scrollY * s.factor) % bgH + bgH) % bgH;
+                bgCtx.globalAlpha = s.alpha;
+                bgCtx.fillStyle = s.color;
+                bgCtx.fillRect(px, py, s.size, s.size);
+            }
+            bgCtx.globalAlpha = 1;
+            requestAnimationFrame(renderBg);
+        }
+        requestAnimationFrame(renderBg);
+
+        // -----------------------------------------------------------------
+        // 4. ПРЕВЬЮ ПОЛИГОНОВ АСТЕРОИДОВ И ВРАГОВ (КАК В draw_world / draw_enemy)
+        // -----------------------------------------------------------------
+        document.querySelectorAll(".entity-preview").forEach((canvas) => {
+            const ctx = canvas.getContext("2d");
+            const type = canvas.dataset.entity;
+            const shape = [];
+            const count = type === "ast_small" ? 7 : 11;
+            for (let i = 0; i < count; i++) {
+                shape.push({
+                    a: (i * TAU) / count,
+                    r: rand(0.78, 1.14)
+                });
+            }
+
+            function drawEntity(ts) {
+                const t = ts * 0.001;
+                const w = canvas.width;
+                const h = canvas.height;
+                const cx = w / 2;
+                const cy = h / 2;
+                ctx.clearRect(0, 0, w, h);
+
+                ctx.save();
+                if (type.startsWith("ast_")) {
+                    const cfg = {
+                        ast_small: { r: 20, color: "#78beff", spin: 0.9 },
+                        ast_medium: { r: 34, color: "#aa82ff", spin: -0.55 },
+                        ast_volatile: { r: 26, color: "#ff8c28", spin: 0.7 }
+                    }[type];
+
+                    const pts = shape.map((p) => ({
+                        x: cx + Math.cos(t * cfg.spin + p.a) * cfg.r * p.r,
+                        y: cy + Math.sin(t * cfg.spin + p.a) * cfg.r * p.r
+                    }));
+
+                    ctx.shadowBlur = 18;
+                    ctx.shadowColor = cfg.color;
+                    ctx.strokeStyle = cfg.color;
+                    ctx.lineWidth = 2.2;
+                    ctx.fillStyle = "rgba(255,255,255,0.05)";
+                    ctx.beginPath();
+                    pts.forEach((pt, idx) => idx === 0 ? ctx.moveTo(pt.x, pt.y) : ctx.lineTo(pt.x, pt.y));
+                    ctx.closePath();
+                    ctx.fill();
+                    ctx.stroke();
+
+                    if (type === "ast_medium") {
+                        ctx.lineWidth = 1;
+                        ctx.globalAlpha = 0.55;
+                        ctx.beginPath();
+                        shape.forEach((p, idx) => {
+                            const x = cx + Math.cos(t * cfg.spin + p.a) * cfg.r * 0.52 * p.r;
+                            const y = cy + Math.sin(t * cfg.spin + p.a) * cfg.r * 0.52 * p.r;
+                            idx === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y);
+                        });
+                        ctx.closePath();
+                        ctx.stroke();
+                        ctx.globalAlpha = 1;
+                    } else if (type === "ast_volatile") {
+                        const pulse = 0.55 + 0.45 * Math.sin(t * 7);
+                        ctx.fillStyle = "#ffdc46";
+                        ctx.shadowColor = "#ffdc46";
+                        ctx.shadowBlur = 16 * pulse;
+                        ctx.beginPath();
+                        ctx.arc(cx, cy, 5 + 2.5 * pulse, 0, TAU);
+                        ctx.fill();
+                    }
+                } else if (type === "enemy_interceptor") {
+                    const a = Math.sin(t * 1.8) * 0.35 - 0.2;
+                    const r = 22;
+                    const pts = [
+                        { x: cx + Math.cos(a) * r * 1.45, y: cy + Math.sin(a) * r * 1.45 },
+                        { x: cx + Math.cos(a + 2.5) * r * 1.1, y: cy + Math.sin(a + 2.5) * r * 1.1 },
+                        { x: cx + Math.cos(a + Math.PI) * r * 0.25, y: cy + Math.sin(a + Math.PI) * r * 0.25 },
+                        { x: cx + Math.cos(a - 2.5) * r * 1.1, y: cy + Math.sin(a - 2.5) * r * 1.1 }
+                    ];
+                    drawNeonPoly(ctx, pts, "#ff4650", 2.2);
+                } else if (type === "enemy_sniper") {
+                    const a = Math.sin(t * 1.2) * 0.25;
+                    const r = 22;
+                    // Луч прицеливания
+                    ctx.strokeStyle = "rgba(255, 60, 200, 0.45)";
+                    ctx.setLineDash([5, 4]);
+                    ctx.beginPath();
+                    ctx.moveTo(cx + Math.cos(a) * r, cy + Math.sin(a) * r);
+                    ctx.lineTo(w - 8, cy + Math.sin(a) * 55);
+                    ctx.stroke();
+                    ctx.setLineDash([]);
+
+                    const pts = [
+                        { x: cx + Math.cos(a) * r * 1.5, y: cy + Math.sin(a) * r * 1.5 },
+                        { x: cx + Math.cos(a + Math.PI / 2) * r * 0.75, y: cy + Math.sin(a + Math.PI / 2) * r * 0.75 },
+                        { x: cx + Math.cos(a + Math.PI) * r, y: cy + Math.sin(a + Math.PI) * r },
+                        { x: cx + Math.cos(a - Math.PI / 2) * r * 0.75, y: cy + Math.sin(a - Math.PI / 2) * r * 0.75 }
+                    ];
+                    drawNeonPoly(ctx, pts, "#ff3cc8", 2.2);
+                } else if (type === "enemy_shielder") {
+                    const a = Math.sin(t * 1.1) * 0.3;
+                    const r = 27;
+                    const pts = [];
+                    for (let i = 0; i < 6; i++) {
+                        pts.push({
+                            x: cx + Math.cos(a + (i * TAU) / 6) * r * 0.85,
+                            y: cy + Math.sin(a + (i * TAU) / 6) * r * 0.85
+                        });
+                    }
+                    drawNeonPoly(ctx, pts, "#ffdc46", 2.2);
+                    // Энергодуга щита 70°
+                    const arcHalf = (70 * Math.PI) / 180;
+                    ctx.strokeStyle = "#3ce6ff";
+                    ctx.shadowColor = "#3ce6ff";
+                    ctx.shadowBlur = 16;
+                    ctx.lineWidth = 4;
+                    ctx.beginPath();
+                    ctx.arc(cx, cy, r + 9, a - arcHalf, a + arcHalf);
+                    ctx.stroke();
+                }
+                ctx.restore();
+                requestAnimationFrame(drawEntity);
+            }
+            requestAnimationFrame(drawEntity);
+        });
+
+        function drawNeonPoly(ctx, pts, color, lw) {
+            ctx.shadowBlur = 18;
+            ctx.shadowColor = color;
+            ctx.strokeStyle = color;
+            ctx.lineWidth = lw;
+            ctx.fillStyle = "rgba(255,255,255,0.06)";
+            ctx.beginPath();
+            pts.forEach((p, i) => i === 0 ? ctx.moveTo(p.x, p.y) : ctx.lineTo(p.x, p.y));
+            ctx.closePath();
+            ctx.fill();
+            ctx.stroke();
+        }
+
+        // -----------------------------------------------------------------
+        // 5. ИНТЕРАКТИВНЫЙ СИМУЛЯТОР АПГРЕЙДОВ (7 МОДУЛЕЙ ИЗ UPGRADES)
+        // -----------------------------------------------------------------
+        const UPGRADES_DATA = [
+            { key: "range", name: "ДАЛЬНИЙ ЛУЧ", desc: "+25% к дальности гравитационного луча", color: "#3ce6ff", max: 4, sides: 3 },
+            { key: "chain", name: "ЦЕПНАЯ МОЛНИЯ", desc: "Удар брошенным камнем бьёт молнией соседей", color: "#5082ff", max: 3, sides: 4 },
+            { key: "nova", name: "РАЗРЫВНАЯ ВОЛНА", desc: "При отпускании камня расходится ударная волна", color: "#ff3cc8", max: 3, sides: 5 },
+            { key: "shield", name: "ЩИТ", desc: "Полное восстановление и +25 к максимуму щита", color: "#50ff96", max: 99, sides: 6 },
+            { key: "turret", name: "АВТО-ТУРЕЛЬ", desc: "Дрон стреляет по ближайшему врагу", color: "#ffdc46", max: 3, sides: 7 },
+            { key: "slowmo", name: "ХРОНОЗАХВАТ", desc: "Захват камня замедляет время вокруг", color: "#b464ff", max: 3, sides: 8 },
+            { key: "repair", name: "РЕМОНТ КОРПУСА", desc: "Полное восстановление прочности корпуса", color: "#ff4650", max: 99, sides: 9 }
+        ];
+
+        const upgradeLevels = {};
+        UPGRADES_DATA.forEach((u) => { upgradeLevels[u.key] = 0; });
+        let currentDraft = [];
+
+        const upgradeGrid = document.getElementById("upgradeCardsGrid");
+        const activeUpgradesBar = document.getElementById("activeUpgradesBar");
+
+        function rollDraft() {
+            const pool = UPGRADES_DATA.filter((u) => u.key !== "repair" && upgradeLevels[u.key] < u.max);
+            const shuffled = [...pool].sort(() => Math.random() - 0.5);
+            currentDraft = shuffled.slice(0, 3);
+            if (currentDraft.length < 3) {
+                currentDraft.push(UPGRADES_DATA.find((u) => u.key === "repair"));
+            }
+            renderDraft();
+        }
+
+        function renderDraft() {
+            upgradeGrid.innerHTML = "";
+            currentDraft.forEach((u, index) => {
+                const nextLvl = upgradeLevels[u.key] + 1;
+                const card = document.createElement("button");
+                card.type = "button";
+                card.className = "upgrade-pop tilt-card rounded-3xl p-6 sm:p-7 text-center flex flex-col items-center justify-between border transition-all group";
+                card.style.animationDelay = `${index * 70}ms`;
+                card.style.borderColor = `${u.color}55`;
+                card.style.setProperty("--spot-color", `${u.color}28`);
+                card.style.setProperty("--border-hover", u.color);
+
+                // Генерируем SVG полигон с числом сторон 3..9 как в draw_upgrade()
+                const pts = [];
+                for (let k = 0; k < u.sides; k++) {
+                    const ang = -Math.PI / 2 + (k * TAU) / u.sides;
+                    pts.push(`${(45 + Math.cos(ang) * 28).toFixed(1)},${(45 + Math.sin(ang) * 28).toFixed(1)}`);
+                }
+
+                card.innerHTML = `
+                    <div class="w-full flex items-center justify-between text-xs font-mono text-neonGrey mb-2">
+                        <span>МОДУЛЬ #0${index + 1}</span>
+                        <span class="px-2 py-0.5 rounded bg-white/5 border border-white/10 text-neonWhite">[${index + 1}]</span>
+                    </div>
+                    <div class="my-3 relative flex items-center justify-center">
+                        <div class="absolute w-20 h-20 rounded-full blur-xl opacity-45 group-hover:opacity-80 transition-opacity" style="background:${u.color}"></div>
+                        <svg width="90" height="90" viewBox="0 0 90 90" class="relative transition-transform duration-700 group-hover:rotate-45">
+                            <polygon points="${pts.join(" ")}" fill="${u.color}22" stroke="${u.color}" stroke-width="2.5" stroke-linejoin="round"/>
+                        </svg>
+                    </div>
+                    <div>
+                        <h3 class="font-display font-extrabold text-lg sm:text-xl mb-2" style="color:${u.color}">${u.name}</h3>
+                        <p class="text-sm text-neonWhite/90 leading-relaxed mb-4">${u.desc}</p>
+                    </div>
+                    <div class="w-full pt-3 border-t border-white/10 text-xs font-mono text-neonGrey">
+                        ${u.max < 99 ? `уровень ${nextLvl} из ${u.max}` : "мгновенный эффект"}
+                    </div>
+                `;
+
+                card.addEventListener("click", () => pickUpgrade(index));
+                upgradeGrid.appendChild(card);
+            });
+        }
+
+        function pickUpgrade(idx) {
+            const u = currentDraft[idx];
+            if (!u) return;
+            upgradeLevels[u.key] += 1;
+            synth.play("upgrade");
+            updateActiveUpgradesBar();
+            rollDraft();
+        }
+
+        function updateActiveUpgradesBar() {
+            const active = UPGRADES_DATA.filter((u) => upgradeLevels[u.key] > 0);
+            if (active.length === 0) {
+                activeUpgradesBar.innerHTML = `<span class="px-2.5 py-1 rounded-lg bg-white/5 text-neonGrey">Выберите любую карту выше для теста</span>`;
+                return;
+            }
+            activeUpgradesBar.innerHTML = active.map((u) => `
+                <span class="px-3 py-1 rounded-lg border font-bold" style="color:${u.color}; border-color:${u.color}55; background:${u.color}18">
+                    ${u.name} ${u.max < 99 ? `ур.${upgradeLevels[u.key]}` : `×${upgradeLevels[u.key]}`}
+                </span>
+            `).join("");
+        }
+
+        document.getElementById("rerollUpgradesBtn").addEventListener("click", () => {
+            synth.play("grab");
+            rollDraft();
+        });
+        document.getElementById("resetUpgradesBtn").addEventListener("click", () => {
+            UPGRADES_DATA.forEach((u) => { upgradeLevels[u.key] = 0; });
+            updateActiveUpgradesBar();
+            rollDraft();
+        });
+        rollDraft();
+
+        // -----------------------------------------------------------------
+        // 6. ЖИВАЯ ИГРАБЕЛЬНАЯ CANVAS-АРЕНА VOID SLING (ПОЛНАЯ ФИЗИКА)
+        // -----------------------------------------------------------------
+        const arenaCanvas = document.getElementById("arenaCanvas");
+        const arenaContainer = document.getElementById("arenaContainer");
+        const ctx = arenaCanvas.getContext("2d");
+
+        let W = 1200, H = 580;
+        function resizeArena() {
+            const rect = arenaContainer.getBoundingClientRect();
+            const dpr = Math.min(window.devicePixelRatio || 1, 2);
+            W = Math.max(320, Math.floor(rect.width));
+            H = Math.max(360, Math.floor(rect.height));
+            arenaCanvas.width = Math.floor(W * dpr);
+            arenaCanvas.height = Math.floor(H * dpr);
+            ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        }
+        window.addEventListener("resize", resizeArena);
+        resizeArena();
+
+        // Состояние арены
+        const state = {
+            player: {
+                x: W / 2, y: H / 2, vx: 0, vy: 0,
+                angle: -Math.PI / 2, r: 15,
+                hp: 100, maxHp: 100,
+                shield: 50, maxShield: 50,
+                shieldDelay: 0,
+                invuln: 0, dashTime: 0, dashCd: 0,
+                trail: []
+            },
+            aim: { x: W / 2 + 120, y: H / 2 },
+            beamOn: false,
+            held: null,
+            beamRange: 290,
+            asteroids: [],
+            enemies: [],
+            particles: [],
+            rings: [],
+            arcs: [],
+            texts: [],
+            score: 0,
+            wave: 1,
+            combo: 0,
+            comboTimer: 0,
+            shake: 0,
+            chainMod: true,
+            slowMod: false,
+            keys: new Set(),
+            time: 0
+        };
+
+        const modChainBtn = document.getElementById("modChainBtn");
+        const modSlowBtn = document.getElementById("modSlowBtn");
+
+        modChainBtn.addEventListener("click", () => {
+            state.chainMod = !state.chainMod;
+            modChainBtn.textContent = state.chainMod ? "⚡ ЦЕПНАЯ МОЛНИЯ: ВКЛ" : "⚡ ЦЕПНАЯ МОЛНИЯ: ВЫКЛ";
+            modChainBtn.className = state.chainMod
+                ? "px-3 py-1.5 rounded-xl text-xs font-mono font-semibold border border-neonBlue/40 bg-neonBlue/15 text-neonBlue hover:bg-neonBlue/25 transition-all"
+                : "px-3 py-1.5 rounded-xl text-xs font-mono font-semibold border border-white/15 bg-white/5 text-neonGrey hover:text-neonBlue transition-all";
+            synth.play("grab");
+        });
+
+        modSlowBtn.addEventListener("click", () => {
+            state.slowMod = !state.slowMod;
+            modSlowBtn.textContent = state.slowMod ? "⏳ ХРОНОЗАХВАТ: ВКЛ" : "⏳ ХРОНОЗАХВАТ: ВЫКЛ";
+            modSlowBtn.className = state.slowMod
+                ? "px-3 py-1.5 rounded-xl text-xs font-mono font-semibold border border-neonPurple/50 bg-neonPurple/20 text-neonPurple transition-all"
+                : "px-3 py-1.5 rounded-xl text-xs font-mono font-semibold border border-white/15 bg-white/5 text-neonGrey hover:text-neonPurple transition-all";
+            synth.play("grab");
+        });
+
+        function createAsteroid(x, y, kind, vx, vy) {
+            const specs = {
+                small: { r: 15, mass: 1.0, hp: 20, color: "#78beff" },
+                medium: { r: 28, mass: 3.2, hp: 90, color: "#aa82ff" },
+                volatile: { r: 21, mass: 1.6, hp: 15, color: "#ff8c28" }
+            }[kind];
+            const count = kind === "small" ? 7 : 11;
+            const shape = [];
+            for (let i = 0; i < count; i++) {
+                shape.push({ a: (i * TAU) / count, r: specs.r * rand(0.78, 1.14) });
+            }
+            const ang = rand(0, TAU);
+            const spd = rand(18, 55);
+            return {
+                kind, x, y,
+                vx: vx !== undefined ? vx : Math.cos(ang) * spd,
+                vy: vy !== undefined ? vy : Math.sin(ang) * spd,
+                r: specs.r, mass: specs.mass, hp: specs.hp, color: specs.color,
+                angle: rand(0, TAU), spin: rand(-1.3, 1.3),
+                shape, held: false, thrown: 0, dead: false,
+                hitCd: new Map(), trail: []
+            };
+        }
+
+        function createEnemy(kind) {
+            const specs = {
+                interceptor: { r: 15, hp: 30, score: 100, color: "#ff4650" },
+                sniper: { r: 17, hp: 40, score: 175, color: "#ff3cc8" },
+                shielder: { r: 25, hp: 85, score: 300, color: "#ffdc46" }
+            }[kind];
+            let x = 60, y = 60;
+            for (let t = 0; t < 25; t++) {
+                x = rand(45, W - 45);
+                y = rand(45, H - 45);
+                if (Math.hypot(x - state.player.x, y - state.player.y) > 220) break;
+            }
+            return {
+                kind, x, y, vx: 0, vy: 0,
+                r: specs.r, hp: specs.hp, maxHp: specs.hp,
+                score: specs.score, color: specs.color,
+                angle: rand(0, TAU), warp: 0.9, stun: 0, flash: 0,
+                cooldown: rand(1.4, 2.8), aimTime: 0, aimAngle: 0,
+                strafe: Math.random() < 0.5 ? -1 : 1, dead: false
+            };
+        }
+
+        function initArena(resetScore = false) {
+            state.player.x = W / 2;
+            state.player.y = H / 2;
+            state.player.vx = 0;
+            state.player.vy = 0;
+            state.player.hp = 100;
+            state.player.shield = 50;
+            state.player.trail = [];
+            state.held = null;
+            state.beamOn = false;
+            state.asteroids = [];
+            state.enemies = [];
+            state.particles = [];
+            state.rings = [];
+            state.arcs = [];
+            state.texts = [];
+            if (resetScore) {
+                state.score = 0;
+                state.wave = 1;
+                state.combo = 0;
+            }
+
+            const astCount = Math.max(9, Math.floor((W * H) / 58000));
+            for (let i = 0; i < astCount; i++) {
+                const roll = Math.random();
+                const kind = roll < 0.48 ? "small" : (roll < 0.78 ? "medium" : "volatile");
+                let x = rand(40, W - 40), y = rand(40, H - 40);
+                if (Math.hypot(x - state.player.x, y - state.player.y) < 110) {
+                    x = (x + 220) % (W - 60) + 30;
+                }
+                state.asteroids.push(createAsteroid(x, y, kind));
+            }
+            spawnWaveEnemies();
+        }
+
+        function spawnWaveEnemies() {
+            const n = state.wave;
+            const list = ["interceptor", "interceptor", "sniper"];
+            if (n >= 2) list.push("shielder");
+            if (n >= 3) list.push("interceptor", "sniper");
+            list.forEach((k) => {
+                const e = createEnemy(k);
+                state.enemies.push(e);
+                state.rings.push({ x: e.x, y: e.y, r: 55, color: e.color, life: 0.55, maxLife: 0.55 });
+            });
+        }
+
+        document.getElementById("resetArenaBtn").addEventListener("click", () => {
+            synth.play("grab");
+            initArena(true);
+        });
+
+        initArena(true);
+
+        // Ввод на арене
+        function updateAimFromEvent(clientX, clientY) {
+            const rect = arenaCanvas.getBoundingClientRect();
+            state.aim.x = clamp(clientX - rect.left, 0, W);
+            state.aim.y = clamp(clientY - rect.top, 0, H);
+        }
+
+        arenaCanvas.addEventListener("mousemove", (e) => updateAimFromEvent(e.clientX, e.clientY));
+        arenaCanvas.addEventListener("mousedown", (e) => {
+            updateAimFromEvent(e.clientX, e.clientY);
+            if (e.button === 0) {
+                state.beamOn = true;
+            } else if (e.button === 2) {
+                triggerDash();
+            }
+        });
+        window.addEventListener("mouseup", (e) => {
+            if (e.button === 0 && state.beamOn) {
+                state.beamOn = false;
+                releaseAsteroid(true);
+            }
+        });
+        arenaCanvas.addEventListener("contextmenu", (e) => e.preventDefault());
+
+        // Сенсорное управление на мобильных
+        arenaCanvas.addEventListener("touchstart", (e) => {
+            if (e.touches.length > 0) {
+                updateAimFromEvent(e.touches[0].clientX, e.touches[0].clientY);
+                state.beamOn = true;
+            }
+        }, { passive: true });
+        arenaCanvas.addEventListener("touchmove", (e) => {
+            if (e.touches.length > 0) {
+                updateAimFromEvent(e.touches[0].clientX, e.touches[0].clientY);
+            }
+        }, { passive: true });
+        arenaCanvas.addEventListener("touchend", () => {
+            if (state.beamOn) {
+                state.beamOn = false;
+                releaseAsteroid(true);
+            }
+        });
+
+        // Клавиатура (только если не в текстовом поле)
+        window.addEventListener("keydown", (e) => {
+            if (["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Space"].includes(e.code)) {
+                if (document.activeElement === document.body || arenaContainer.contains(document.activeElement)) {
+                    e.preventDefault();
+                }
+            }
+            state.keys.add(e.code);
+            if (e.code === "Space") triggerDash();
+            if (e.code === "Digit1") pickUpgrade(0);
+            if (e.code === "Digit2") pickUpgrade(1);
+            if (e.code === "Digit3") pickUpgrade(2);
+        });
+        window.addEventListener("keyup", (e) => state.keys.delete(e.code));
+
+        function triggerDash() {
+            const p = state.player;
+            if (p.dashCd > 0) return;
+            const mv = getMoveVec();
+            let dx = mv.x, dy = mv.y;
+            if (dx === 0 && dy === 0) {
+                const ang = Math.atan2(state.aim.y - p.y, state.aim.x - p.x);
+                dx = Math.cos(ang);
+                dy = Math.sin(ang);
+            } else {
+                const len = Math.hypot(dx, dy);
+                dx /= len; dy /= len;
+            }
+            p.vx = dx * 880;
+            p.vy = dy * 880;
+            p.dashTime = 0.22;
+            p.invuln = 0.35;
+            p.dashCd = 1.6;
+            spawnBurst(p.x, p.y, "#3ce6ff", 18, 220);
+            synth.play("dash");
+        }
+
+        function getMoveVec() {
+            let x = 0, y = 0;
+            if (state.keys.has("KeyA") || state.keys.has("ArrowLeft")) x -= 1;
+            if (state.keys.has("KeyD") || state.keys.has("ArrowRight")) x += 1;
+            if (state.keys.has("KeyW") || state.keys.has("ArrowUp")) y -= 1;
+            if (state.keys.has("KeyS") || state.keys.has("ArrowDown")) y += 1;
+            return { x, y };
+        }
+
+        function findGrabTarget() {
+            const p = state.player;
+            let best = null, bestDist = Infinity;
+            for (const ast of state.asteroids) {
+                if (ast.dead) continue;
+                const distP = Math.hypot(ast.x - p.x, ast.y - p.y);
+                if (distP > state.beamRange + ast.r) continue;
+                const distAim = Math.hypot(ast.x - state.aim.x, ast.y - state.aim.y);
+                if (distAim <= ast.r + 48 && distAim < bestDist) {
+                    best = ast;
+                    bestDist = distAim;
+                }
+            }
+            if (!best) {
+                // Поиск ближайшего к лучу
+                for (const ast of state.asteroids) {
+                    if (ast.dead) continue;
+                    const distP = Math.hypot(ast.x - p.x, ast.y - p.y);
+                    if (distP <= state.beamRange && distP < bestDist) {
+                        best = ast;
+                        bestDist = distP;
+                    }
+                }
+            }
+            return best;
+        }
+
+        function releaseAsteroid(throwIt) {
+            const ast = state.held;
+            state.held = null;
+            if (!ast) return;
+            ast.held = false;
+            if (!throwIt) return;
+
+            const dx = state.aim.x - ast.x;
+            const dy = state.aim.y - ast.y;
+            const len = Math.hypot(dx, dy) || 1;
+            const boost = 430 / Math.sqrt(ast.mass);
+            ast.vx = ast.vx * 1.12 + (dx / len) * boost;
+            ast.vy = ast.vy * 1.12 + (dy / len) * boost;
+            const spd = Math.hypot(ast.vx, ast.vy);
+            if (spd > 1550) {
+                ast.vx = (ast.vx / spd) * 1550;
+                ast.vy = (ast.vy / spd) * 1550;
+            }
+            ast.thrown = 2.4;
+            ast.hitCd.clear();
+            synth.play("throw");
+        }
+
+        function spawnBurst(x, y, color, count, speed, life = 0.55) {
+            for (let i = 0; i < count; i++) {
+                const a = rand(0, TAU);
+                const s = rand(speed * 0.2, speed);
+                state.particles.push({
+                    x, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s,
+                    life: rand(life * 0.45, life), maxLife: life,
+                    color, size: rand(2.5, 6)
+                });
+            }
+            if (state.particles.length > 420) {
+                state.particles.splice(0, state.particles.length - 420);
+            }
+        }
+
+        function addText(x, y, text, color) {
+            state.texts.push({ x, y, text, color, life: 0.9 });
+        }
+
+        function shieldBlocks(enemy, sx, sy) {
+            if (enemy.kind !== "shielder") return false;
+            const toSrc = Math.atan2(sy - enemy.y, sx - enemy.x);
+            const diff = ((toSrc - enemy.angle + Math.PI) % TAU + TAU) % TAU - Math.PI;
+            return Math.abs(diff) < (70 * Math.PI) / 180;
+        }
+
+        function damageEnemy(enemy, dmg, sx, sy, pierce = false) {
+            if (enemy.dead || enemy.warp > 0) return false;
+            if (!pierce && shieldBlocks(enemy, sx, sy)) {
+                spawnBurst(enemy.x + Math.cos(enemy.angle) * (enemy.r + 8), enemy.y + Math.sin(enemy.angle) * (enemy.r + 8), "#ffdc46", 8, 200, 0.35);
+                synth.play("clink");
+                return false;
+            }
+            enemy.hp -= dmg;
+            enemy.flash = 0.12;
+            if (enemy.hp <= 0) {
+                enemy.dead = true;
+                const mult = Math.min(10.0, 1 + 0.2 * state.combo);
+                const pts = Math.round(enemy.score * mult);
+                state.score += pts;
+                addText(enemy.x, enemy.y, `+${pts}`, enemy.color);
+                spawnBurst(enemy.x, enemy.y, enemy.color, 28, 340, 0.8);
+                state.rings.push({ x: enemy.x, y: enemy.y, r: enemy.r * 3.4, color: enemy.color, life: 0.35, maxLife: 0.35 });
+                state.shake = Math.min(1, state.shake + 0.25);
+                synth.play("boom");
+            }
+            return true;
+        }
+
+        function triggerChainLightning(origin) {
+            if (!state.chainMod) return;
+            let curX = origin.x, curY = origin.y;
+            const visited = new Set([origin]);
+            for (let hop = 0; hop < 2; hop++) {
+                let nearest = null, bestD = 260;
+                for (const e of state.enemies) {
+                    if (e.dead || e.warp > 0 || visited.has(e)) continue;
+                    const d = Math.hypot(e.x - curX, e.y - curY);
+                    if (d < bestD) { bestD = d; nearest = e; }
+                }
+                if (!nearest) break;
+                visited.add(nearest);
+                state.arcs.push({ pts: buildLightning(curX, curY, nearest.x, nearest.y), life: 0.22, color: "#78beff" });
+                damageEnemy(nearest, 24, curX, curY, true);
+                curX = nearest.x; curY = nearest.y;
+                synth.play("zap");
+            }
+        }
+
+        function buildLightning(x1, y1, x2, y2) {
+            const pts = [{ x: x1, y: y1 }];
+            const dx = x2 - x1, dy = y2 - y1;
+            const len = Math.hypot(dx, dy) || 1;
+            const nx = -dy / len, ny = dx / len;
+            const segs = Math.max(3, Math.floor(len / 28));
+            for (let i = 1; i < segs; i++) {
+                const t = i / segs;
+                const jit = rand(-14, 14);
+                pts.push({ x: x1 + dx * t + nx * jit, y: y1 + dy * t + ny * jit });
+            }
+            pts.push({ x: x2, y: y2 });
+            return pts;
+        }
+
+        function explodeAsteroid(ast) {
+            if (ast.dead) return;
+            ast.dead = true;
+            if (state.held === ast) { state.held = null; ast.held = false; }
+            const R = 165;
+            spawnBurst(ast.x, ast.y, "#ff8c28", 42, 460, 0.85);
+            spawnBurst(ast.x, ast.y, "#ffdc46", 18, 280, 0.55);
+            state.rings.push({ x: ast.x, y: ast.y, r: R, color: "#ff8c28", life: 0.45, maxLife: 0.45 });
+            state.shake = Math.min(1, state.shake + 0.5);
+            synth.play("boom");
+
+            for (const e of state.enemies) {
+                if (!e.dead && Math.hypot(e.x - ast.x, e.y - ast.y) < R + e.r) {
+                    if (damageEnemy(e, 70, ast.x, ast.y, true)) {
+                        state.combo += 1;
+                        state.comboTimer = 3.5;
+                    }
+                }
+            }
+            for (const other of state.asteroids) {
+                if (!other.dead && other !== ast && Math.hypot(other.x - ast.x, other.y - ast.y) < R + other.r) {
+                    const ang = Math.atan2(other.y - ast.y, other.x - ast.x);
+                    other.vx += Math.cos(ang) * (380 / other.mass);
+                    other.vy += Math.sin(ang) * (380 / other.mass);
+                    if (other.kind === "volatile") other.hp = 0;
+                }
+            }
+        }
+
+        function breakAsteroid(ast) {
+            if (ast.dead) return;
+            if (ast.kind === "volatile") {
+                explodeAsteroid(ast);
+                return;
+            }
+            ast.dead = true;
+            if (state.held === ast) { state.held = null; ast.held = false; }
+            spawnBurst(ast.x, ast.y, ast.color, ast.kind === "small" ? 12 : 24, 240, 0.55);
+            synth.play("hit");
+            if (ast.kind === "medium") {
+                const base = rand(0, TAU);
+                for (let i = 0; i < 2; i++) {
+                    const a = base + Math.PI * i;
+                    state.asteroids.push(createAsteroid(
+                        ast.x + Math.cos(a) * 16,
+                        ast.y + Math.sin(a) * 16,
+                        "small",
+                        ast.vx * 0.35 + Math.cos(a) * 90,
+                        ast.vy * 0.35 + Math.sin(a) * 90
+                    ));
+                }
+            }
+        }
+
+        // Главный цикл симуляции арены
+        let lastTs = performance.now();
+        function stepArena(ts) {
+            const rawDt = Math.min((ts - lastTs) / 1000, 1 / 30);
+            lastTs = ts;
+            state.time += rawDt;
+
+            // Захват / отпускание луча
+            if (state.beamOn && !state.held) {
+                const target = findGrabTarget();
+                if (target) {
+                    state.held = target;
+                    target.held = true;
+                    target.thrown = 0;
+                    synth.play("grab");
+                }
+            } else if (!state.beamOn && state.held) {
+                releaseAsteroid(true);
+            }
+            synth.setHum(state.beamOn);
+
+            const timeScale = (state.slowMod && state.held) ? 0.45 : 1.0;
+            const wdt = rawDt * timeScale;
+
+            // Обновление игрока
+            const p = state.player;
+            p.invuln = Math.max(0, p.invuln - rawDt);
+            p.dashCd = Math.max(0, p.dashCd - rawDt);
+            p.shieldDelay = Math.max(0, p.shieldDelay - rawDt);
+            if (p.shieldDelay <= 0) {
+                p.shield = Math.min(p.maxShield, p.shield + 6 * rawDt);
+            }
+
+            const mv = getMoveVec();
+            if (p.dashTime > 0) {
+                p.dashTime -= rawDt;
+                state.particles.push({ x: p.x, y: p.y, vx: 0, vy: 0, life: 0.22, maxLife: 0.22, color: "#3ce6ff", size: 11 });
+            } else {
+                const mlen = Math.hypot(mv.x, mv.y);
+                const tx = mlen > 0 ? mv.x / mlen : 0;
+                const ty = mlen > 0 ? mv.y / mlen : 0;
+                p.vx += tx * 720 * rawDt;
+                p.vy += ty * 720 * rawDt;
+                p.vx *= Math.exp(-1.3 * rawDt);
+                p.vy *= Math.exp(-1.3 * rawDt);
+            }
+            p.x = clamp(p.x + p.vx * rawDt, p.r, W - p.r);
+            p.y = clamp(p.y + p.vy * rawDt, p.r, H - p.r);
+            p.angle = Math.atan2(state.aim.y - p.y, state.aim.x - p.x);
+
+            p.trail.push({ x: p.x, y: p.y });
+            if (p.trail.length > 22) p.trail.shift();
+
+            // Пружинно-демпфированная раскрутка удерживаемого камня (из update_held)
+            if (state.held) {
+                const ast = state.held;
+                const dx = state.aim.x - p.x;
+                const dy = state.aim.y - p.y;
+                const dist = clamp(Math.hypot(dx, dy), 58, state.beamRange * 0.85);
+                const len = Math.hypot(dx, dy) || 1;
+                const tx = p.x + (dx / len) * dist;
+                const ty = p.y + (dy / len) * dist;
+
+                const stiffness = 85 / Math.sqrt(ast.mass);
+                const damping = 7.5 / Math.pow(ast.mass, 0.25);
+                ast.vx += ((tx - ast.x) * stiffness - (ast.vx - p.vx) * damping) * rawDt;
+                ast.vy += ((ty - ast.y) * stiffness - (ast.vy - p.vy) * damping) * rawDt;
+            }
+
+            // Астероиды
+            for (const ast of state.asteroids) {
+                if (ast.dead) continue;
+                if (ast.hp <= 0) { breakAsteroid(ast); continue; }
+                const step = ast.held ? rawDt : wdt;
+                ast.x += ast.vx * step;
+                ast.y += ast.vy * step;
+                ast.angle += ast.spin * step;
+
+                if (ast.thrown > 0) ast.thrown -= step;
+                else if (!ast.held && Math.hypot(ast.vx, ast.vy) > 70) {
+                    ast.vx *= Math.exp(-1.1 * step);
+                    ast.vy *= Math.exp(-1.1 * step);
+                }
+
+                // Отскок от границ арены
+                if (ast.x < ast.r || ast.x > W - ast.r) {
+                    ast.x = clamp(ast.x, ast.r, W - ast.r);
+                    ast.vx *= -0.75;
+                }
+                if (ast.y < ast.r || ast.y > H - ast.r) {
+                    ast.y = clamp(ast.y, ast.r, H - ast.r);
+                    ast.vy *= -0.75;
+                }
+
+                if (ast.held || ast.thrown > 0 || Math.hypot(ast.vx, ast.vy) > 250) {
+                    ast.trail.push({ x: ast.x, y: ast.y });
+                    if (ast.trail.length > 12) ast.trail.shift();
+                } else if (ast.trail.length > 0) {
+                    ast.trail.shift();
+                }
+
+                // Столкновения астероида с врагами
+                for (const enemy of state.enemies) {
+                    if (enemy.dead || enemy.warp > 0) continue;
+                    const dx = enemy.x - ast.x;
+                    const dy = enemy.y - ast.y;
+                    const reach = enemy.r + ast.r;
+                    const dist = Math.hypot(dx, dy);
+                    if (dist > reach) continue;
+
+                    const rvx = ast.vx - enemy.vx;
+                    const rvy = ast.vy - enemy.vy;
+                    const speed = Math.hypot(rvx, rvy);
+                    const attacking = (ast.thrown > 0 || ast.held) && speed > 210;
+
+                    if (attacking && !ast.hitCd.has(enemy)) {
+                        ast.hitCd.set(enemy, true);
+                        if (ast.kind === "volatile") {
+                            explodeAsteroid(ast);
+                            break;
+                        }
+                        const heavy = ast.kind === "medium";
+                        const dmg = (speed - 140) * 0.068 * Math.sqrt(ast.mass);
+                        if (damageEnemy(enemy, dmg, ast.x, ast.y, heavy)) {
+                            state.combo += 1 + Math.floor(speed / 650);
+                            state.comboTimer = 3.5;
+                            addText(enemy.x, enemy.y - 20, `${Math.round(dmg)}`, "#ebf5ff");
+                            triggerChainLightning(enemy);
+                            const nx = dx / (dist || 1), ny = dy / (dist || 1);
+                            enemy.vx += nx * Math.min(480, speed * 0.4);
+                            enemy.vy += ny * Math.min(480, speed * 0.4);
+                            enemy.stun = 0.3;
+                            state.shake = Math.min(1, state.shake + 0.3);
+                            spawnBurst(ast.x + nx * ast.r, ast.y + ny * ast.r, ast.color, 12, 260, 0.45);
+                            synth.play("hit");
+                            ast.vx *= heavy ? 0.68 : 0.32;
+                            ast.vy *= heavy ? 0.68 : 0.32;
+                            ast.hp -= speed * 0.035;
+                        } else {
+                            // Рикошет от щитоносца
+                            const nx = dx / (dist || 1), ny = dy / (dist || 1);
+                            const dot = ast.vx * nx + ast.vy * ny;
+                            if (dot > 0) {
+                                ast.vx = (ast.vx - 2 * dot * nx) * 0.6;
+                                ast.vy = (ast.vy - 2 * dot * ny) * 0.6;
+                            }
+                            if (ast.held) releaseAsteroid(false);
+                        }
+                    }
+                }
+            }
+
+            // Враги
+            for (const e of state.enemies) {
+                if (e.dead) continue;
+                e.flash = Math.max(0, e.flash - wdt);
+                if (e.warp > 0) { e.warp -= wdt; continue; }
+
+                const dx = p.x - e.x, dy = p.y - e.y;
+                const dist = Math.hypot(dx, dy) || 1;
+                const dirX = dx / dist, dirY = dy / dist;
+                const facing = Math.atan2(dirY, dirX);
+                e.cooldown -= wdt;
+
+                if (e.stun > 0) {
+                    e.stun -= wdt;
+                    e.vx *= Math.exp(-2.2 * wdt);
+                    e.vy *= Math.exp(-2.2 * wdt);
+                    if (e.kind === "sniper") e.aimTime = 0;
+                } else if (e.kind === "interceptor") {
+                    e.vx += (dirX * 260 - e.vx) * Math.min(1, 2.0 * wdt);
+                    e.vy += (dirY * 260 - e.vy) * Math.min(1, 2.0 * wdt);
+                    e.angle = Math.atan2(e.vy, e.vx);
+                } else if (e.kind === "sniper") {
+                    if (e.aimTime > 0) {
+                        e.vx *= Math.exp(-3.5 * wdt);
+                        e.vy *= Math.exp(-3.5 * wdt);
+                        e.aimTime -= wdt;
+                        if (e.aimTime > 0.38) e.aimAngle = facing;
+                        e.angle = e.aimAngle;
+                        if (e.aimTime <= 0) {
+                            const end = getSniperBeamEnd(e.x, e.y, e.aimAngle);
+                            state.arcs.push({ pts: [{ x: e.x, y: e.y }, end], life: 0.18, color: "#ff3cc8" });
+                            spawnBurst(end.x, end.y, "#ff3cc8", 10, 220, 0.35);
+                            synth.play("laser");
+                            e.cooldown = 3.2;
+                        }
+                    } else {
+                        const sx = -dirY * e.strafe, sy = dirX * e.strafe;
+                        const wantX = dist < 240 ? -dirX * 150 + sx * 60 : (dist > 380 ? dirX * 140 : sx * 95);
+                        const wantY = dist < 240 ? -dirY * 150 + sy * 60 : (dist > 380 ? dirY * 140 : sy * 95);
+                        e.vx += (wantX - e.vx) * Math.min(1, 2.0 * wdt);
+                        e.vy += (wantY - e.vy) * Math.min(1, 2.0 * wdt);
+                        e.angle = facing;
+                        if (e.cooldown <= 0 && dist < 480) {
+                            e.aimTime = 1.3;
+                            e.aimAngle = facing;
+                            e.strafe = -e.strafe;
+                        }
+                    }
+                } else {
+                    // Щитоносец
+                    const diff = ((facing - e.angle + Math.PI) % TAU + TAU) % TAU - Math.PI;
+                    e.angle += clamp(diff, -1.3 * wdt, 1.3 * wdt);
+                    e.vx += (dirX * 85 - e.vx) * Math.min(1, 1.6 * wdt);
+                    e.vy += (dirY * 85 - e.vy) * Math.min(1, 1.6 * wdt);
+                }
+
+                e.x = clamp(e.x + e.vx * wdt, e.r + 10, W - e.r - 10);
+                e.y = clamp(e.y + e.vy * wdt, e.r + 10, H - e.r - 10);
+
+                // Столкновение врага с игроком
+                if (Math.hypot(e.x - p.x, e.y - p.y) < e.r + p.r && p.invuln <= 0 && p.dashTime <= 0) {
+                    const dmg = 14;
+                    const abs = Math.min(p.shield, dmg);
+                    p.shield -= abs;
+                    p.hp = Math.max(25, p.hp - (dmg - abs));
+                    p.shieldDelay = 4.0;
+                    p.invuln = 0.7;
+                    state.combo = 0;
+                    state.shake = Math.min(1, state.shake + 0.4);
+                    spawnBurst(p.x, p.y, "#3ce6ff", 14, 220);
+                    e.vx = -dirX * 300; e.vy = -dirY * 300;
+                    e.stun = 0.6;
+                }
+            }
+
+            // Эффекты
+            state.particles.forEach((pt) => {
+                pt.life -= rawDt;
+                pt.x += pt.vx * rawDt;
+                pt.y += pt.vy * rawDt;
+                pt.vx *= Math.exp(-2.4 * rawDt);
+                pt.vy *= Math.exp(-2.4 * rawDt);
+            });
+            state.particles = state.particles.filter((pt) => pt.life > 0);
+
+            state.rings.forEach((r) => { r.life -= rawDt; });
+            state.rings = state.rings.filter((r) => r.life > 0);
+
+            state.arcs.forEach((a) => { a.life -= rawDt; });
+            state.arcs = state.arcs.filter((a) => a.life > 0);
+
+            state.texts.forEach((tx) => { tx.y -= 36 * rawDt; tx.life -= rawDt; });
+            state.texts = state.texts.filter((tx) => tx.life > 0);
+
+            if (state.comboTimer > 0) {
+                state.comboTimer -= rawDt;
+                if (state.comboTimer <= 0) state.combo = 0;
+            }
+            state.shake = Math.max(0, state.shake - 1.7 * rawDt);
+
+            state.asteroids = state.asteroids.filter((a) => !a.dead);
+            state.enemies = state.enemies.filter((e) => !e.dead);
+
+            // Поддержание поля астероидов и волн
+            if (state.asteroids.length < 7) {
+                const roll = Math.random();
+                const kind = roll < 0.5 ? "small" : (roll < 0.8 ? "medium" : "volatile");
+                state.asteroids.push(createAsteroid(rand(40, W - 40), rand(40, H - 40), kind));
+            }
+            if (state.enemies.length === 0) {
+                state.wave += 1;
+                spawnWaveEnemies();
+            }
+
+            renderArena();
+            requestAnimationFrame(stepArena);
+        }
+
+        function getSniperBeamEnd(sx, sy, angle) {
+            let maxLen = 850;
+            const dx = Math.cos(angle), dy = Math.sin(angle);
+            for (const ast of state.asteroids) {
+                if (ast.dead) continue;
+                const fx = ast.x - sx, fy = ast.y - sy;
+                const proj = fx * dx + fy * dy;
+                if (proj > 0 && proj < maxLen) {
+                    const perp = Math.hypot(fx - dx * proj, fy - dy * proj);
+                    if (perp <= ast.r) {
+                        maxLen = proj;
+                    }
+                }
+            }
+            return { x: sx + dx * maxLen, y: sy + dy * maxLen };
+        }
+
+        function renderArena() {
+            const shk = state.shake * state.shake * 16;
+            const ox = shk > 0 ? rand(-shk, shk) : 0;
+            const oy = shk > 0 ? rand(-shk, shk) : 0;
+
+            ctx.save();
+            ctx.fillStyle = "#050610";
+            ctx.fillRect(0, 0, W, H);
+            ctx.translate(ox, oy);
+
+            // Сетка арены (200px как в draw_arena)
+            ctx.strokeStyle = "#10142c";
+            ctx.lineWidth = 1;
+            for (let x = 0; x < W; x += 200) {
+                ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, H); ctx.stroke();
+            }
+            for (let y = 0; y < H; y += 200) {
+                ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(W, y); ctx.stroke();
+            }
+
+            // Хвост игрока
+            const p = state.player;
+            p.trail.forEach((pt, idx) => {
+                const k = (idx + 1) / p.trail.length;
+                ctx.fillStyle = `rgba(60, 230, 255, ${k * 0.28})`;
+                ctx.beginPath();
+                ctx.arc(pt.x, pt.y, 2 + 6 * k, 0, TAU);
+                ctx.fill();
+            });
+
+            // Гравитационный луч
+            if (state.beamOn) {
+                ctx.strokeStyle = "rgba(36, 70, 110, 0.55)";
+                ctx.lineWidth = 1;
+                ctx.beginPath();
+                ctx.arc(p.x, p.y, state.beamRange, 0, TAU);
+                ctx.stroke();
+
+                const endX = state.held ? state.held.x : p.x + Math.cos(p.angle) * state.beamRange;
+                const endY = state.held ? state.held.y : p.y + Math.sin(p.angle) * state.beamRange;
+                const bolt = buildLightning(p.x, p.y, endX, endY);
+
+                ctx.strokeStyle = "#3ce6ff";
+                ctx.shadowColor = "#3ce6ff";
+                ctx.shadowBlur = 16;
+                ctx.lineWidth = 2.5;
+                ctx.beginPath();
+                bolt.forEach((b, i) => i === 0 ? ctx.moveTo(b.x, b.y) : ctx.lineTo(b.x, b.y));
+                ctx.stroke();
+                ctx.shadowBlur = 0;
+            }
+
+            // Астероиды
+            for (const ast of state.asteroids) {
+                ast.trail.forEach((pt, i) => {
+                    const k = (i + 1) / ast.trail.length;
+                    ctx.fillStyle = ast.color;
+                    ctx.globalAlpha = k * 0.25;
+                    ctx.beginPath();
+                    ctx.arc(pt.x, pt.y, ast.r * k * 0.65, 0, TAU);
+                    ctx.fill();
+                });
+                ctx.globalAlpha = 1;
+
+                const pts = ast.shape.map((s) => ({
+                    x: ast.x + Math.cos(ast.angle + s.a) * s.r,
+                    y: ast.y + Math.sin(ast.angle + s.a) * s.r
+                }));
+                drawNeonPoly(ctx, pts, ast.held ? "#ebf5ff" : ast.color, 2);
+                ctx.shadowBlur = 0;
+
+                if (ast.kind === "volatile") {
+                    const pulse = 0.55 + 0.45 * Math.sin(state.time * 8 + ast.r);
+                    ctx.fillStyle = "#ffdc46";
+                    ctx.beginPath();
+                    ctx.arc(ast.x, ast.y, 4.5 + 2 * pulse, 0, TAU);
+                    ctx.fill();
+                }
+            }
+
+            // Враги
+            for (const e of state.enemies) {
+                if (e.kind === "sniper" && e.aimTime > 0) {
+                    const end = getSniperBeamEnd(e.x, e.y, e.aimAngle);
+                    const locked = e.aimTime <= 0.38;
+                    ctx.strokeStyle = locked ? "#ff4650" : "rgba(255, 60, 200, 0.5)";
+                    ctx.lineWidth = locked ? 2.5 : 1.2;
+                    ctx.beginPath();
+                    ctx.moveTo(e.x, e.y);
+                    ctx.lineTo(end.x, end.y);
+                    ctx.stroke();
+                }
+
+                if (e.warp > 0) {
+                    ctx.strokeStyle = e.color;
+                    ctx.lineWidth = 2;
+                    ctx.beginPath();
+                    ctx.arc(e.x, e.y, e.r + 35 * e.warp, 0, TAU);
+                    ctx.stroke();
+                    continue;
+                }
+
+                const col = e.flash > 0 ? "#ebf5ff" : e.color;
+                const a = e.angle, r = e.r;
+                let pts = [];
+                if (e.kind === "interceptor") {
+                    pts = [
+                        { x: e.x + Math.cos(a) * r * 1.45, y: e.y + Math.sin(a) * r * 1.45 },
+                        { x: e.x + Math.cos(a + 2.5) * r * 1.1, y: e.y + Math.sin(a + 2.5) * r * 1.1 },
+                        { x: e.x + Math.cos(a + Math.PI) * r * 0.25, y: e.y + Math.sin(a + Math.PI) * r * 0.25 },
+                        { x: e.x + Math.cos(a - 2.5) * r * 1.1, y: e.y + Math.sin(a - 2.5) * r * 1.1 }
+                    ];
+                } else if (e.kind === "sniper") {
+                    pts = [
+                        { x: e.x + Math.cos(a) * r * 1.5, y: e.y + Math.sin(a) * r * 1.5 },
+                        { x: e.x + Math.cos(a + Math.PI / 2) * r * 0.75, y: e.y + Math.sin(a + Math.PI / 2) * r * 0.75 },
+                        { x: e.x + Math.cos(a + Math.PI) * r, y: e.y + Math.sin(a + Math.PI) * r },
+                        { x: e.x + Math.cos(a - Math.PI / 2) * r * 0.75, y: e.y + Math.sin(a - Math.PI / 2) * r * 0.75 }
+                    ];
+                } else {
+                    for (let i = 0; i < 6; i++) {
+                        pts.push({ x: e.x + Math.cos(a + (i * TAU) / 6) * r * 0.85, y: e.y + Math.sin(a + (i * TAU) / 6) * r * 0.85 });
+                    }
+                }
+                drawNeonPoly(ctx, pts, col, 2);
+                ctx.shadowBlur = 0;
+
+                if (e.kind === "shielder") {
+                    const arcHalf = (70 * Math.PI) / 180;
+                    ctx.strokeStyle = "#3ce6ff";
+                    ctx.lineWidth = 3.5;
+                    ctx.beginPath();
+                    ctx.arc(e.x, e.y, r + 9, a - arcHalf, a + arcHalf);
+                    ctx.stroke();
+                }
+            }
+
+            // Корабль игрока
+            const shipPts = [
+                { x: p.x + Math.cos(p.angle) * 20, y: p.y + Math.sin(p.angle) * 20 },
+                { x: p.x + Math.cos(p.angle + 2.45) * 16, y: p.y + Math.sin(p.angle + 2.45) * 16 },
+                { x: p.x + Math.cos(p.angle + Math.PI) * 7, y: p.y + Math.sin(p.angle + Math.PI) * 7 },
+                { x: p.x + Math.cos(p.angle - 2.45) * 16, y: p.y + Math.sin(p.angle - 2.45) * 16 }
+            ];
+            drawNeonPoly(ctx, shipPts, "#3ce6ff", 2.2);
+            ctx.shadowBlur = 0;
+
+            if (p.shield > 1) {
+                ctx.strokeStyle = `rgba(80, 130, 255, ${0.25 + 0.5 * (p.shield / p.maxShield)})`;
+                ctx.lineWidth = 2;
+                ctx.beginPath();
+                ctx.arc(p.x, p.y, 24, 0, TAU);
+                ctx.stroke();
+            }
+
+            // Молнии, кольца, частицы и всплывающие цифры
+            for (const arc of state.arcs) {
+                ctx.strokeStyle = arc.color;
+                ctx.lineWidth = 3;
+                ctx.beginPath();
+                arc.pts.forEach((pt, i) => i === 0 ? ctx.moveTo(pt.x, pt.y) : ctx.lineTo(pt.x, pt.y));
+                ctx.stroke();
+            }
+            for (const r of state.rings) {
+                const k = r.life / r.maxLife;
+                ctx.strokeStyle = r.color;
+                ctx.globalAlpha = k;
+                ctx.lineWidth = 2.5;
+                ctx.beginPath();
+                ctx.arc(r.x, r.y, Math.max(3, r.r * (1 - k * k)), 0, TAU);
+                ctx.stroke();
+            }
+            for (const pt of state.particles) {
+                const k = pt.life / pt.maxLife;
+                ctx.fillStyle = pt.color;
+                ctx.globalAlpha = k;
+                ctx.beginPath();
+                ctx.arc(pt.x, pt.y, pt.size * k, 0, TAU);
+                ctx.fill();
+            }
+            ctx.globalAlpha = 1;
+
+            ctx.font = "700 15px 'Orbitron', sans-serif";
+            ctx.textAlign = "center";
+            for (const tx of state.texts) {
+                ctx.fillStyle = tx.color;
+                ctx.globalAlpha = clamp(tx.life, 0, 1);
+                ctx.fillText(tx.text, tx.x, tx.y);
+            }
+            ctx.globalAlpha = 1;
+
+            // Рамка замедления времени (Хронозахват)
+            if (state.slowMod && state.held) {
+                ctx.strokeStyle = "rgba(180, 100, 255, 0.75)";
+                ctx.lineWidth = 5;
+                ctx.strokeRect(2.5, 2.5, W - 5, H - 5);
+            }
+
+            // HUD внутри арены (как в draw_hud из game.py)
+            drawHudBar(16, 16, 190, 16, p.hp / p.maxHp, "#ff4650", `КОРПУС ${Math.ceil(p.hp)} / ${p.maxHp}`);
+            drawHudBar(16, 38, 190, 16, p.shield / p.maxShield, "#5082ff", `ЩИТ ${Math.round(p.shield)} / ${p.maxShield}`);
+            const dashReady = p.dashCd <= 0;
+            drawHudBar(16, 60, 190, 12, 1 - p.dashCd / 1.6, dashReady ? "#3ce6ff" : "#828caa", dashReady ? "РЫВОК ГОТОВ" : "");
+
+            ctx.font = "800 18px 'Orbitron', sans-serif";
+            ctx.fillStyle = "#ebf5ff";
+            ctx.textAlign = "center";
+            ctx.fillText(`ВОЛНА ${state.wave}`, W / 2, 28);
+
+            ctx.font = "800 22px 'Orbitron', sans-serif";
+            ctx.fillStyle = "#ffdc46";
+            ctx.textAlign = "right";
+            ctx.fillText(`${state.score}`, W - 18, 30);
+
+            if (state.combo > 0) {
+                const mult = Math.min(10.0, 1 + 0.2 * state.combo);
+                ctx.font = "700 15px 'Orbitron', sans-serif";
+                ctx.fillStyle = "#ff8c28";
+                ctx.fillText(`КОМБО x${mult.toFixed(1)}`, W - 18, 52);
+            }
+
+            ctx.restore();
+        }
+
+        function drawHudBar(x, y, w, h, ratio, color, label) {
+            ctx.fillStyle = "rgba(18, 22, 42, 0.88)";
+            ctx.fillRect(x, y, w, h);
+            const fill = Math.floor(w * clamp(ratio, 0, 1));
+            if (fill > 0) {
+                ctx.fillStyle = color;
+                ctx.globalAlpha = 0.72;
+                ctx.fillRect(x, y, fill, h);
+                ctx.globalAlpha = 1;
+            }
+            ctx.strokeStyle = color;
+            ctx.lineWidth = 1;
+            ctx.strokeRect(x, y, w, h);
+            if (label) {
+                ctx.font = "700 10px 'JetBrains Mono', monospace";
+                ctx.fillStyle = "#ebf5ff";
+                ctx.textAlign = "center";
+                ctx.fillText(label, x + w / 2, y + h / 2 + 3.5);
+            }
+        }
+
+        requestAnimationFrame(stepArena);
+    })();
+    </script>
+</body>
+</html>
