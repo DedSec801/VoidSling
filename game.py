@@ -18,7 +18,7 @@ import pygame
 V = pygame.math.Vector2
 
 # ---------------------------------------------------------------- константы
-W, H = 1280, 720
+W, H = 1920, 1080
 WORLD_W, WORLD_H = 2200, 1400
 FPS = 60
 TAU = math.pi * 2
@@ -45,24 +45,36 @@ SC_ESC = 41
 SC_ENTER = (40, 88)
 SC_F11 = 68
 SC_Q = 20
+SC_SHIFT = (42, 54)   # левый и правый Shift
+SC_MAP = 50           # M: карта арены
 SC_CHOICE = {30: 0, 31: 1, 32: 2, 89: 0, 90: 1, 91: 2}
 
 ASTEROID_TYPES = {
-    # радиус, масса, прочность, цвет
-    "small": (16, 1.0, 20, (120, 190, 255)),
-    "medium": (31, 3.2, 90, (170, 130, 255)),
-    "volatile": (22, 1.6, 15, (255, 150, 40)),
+    # радиус, масса, прочность, цвет, тип поверхности (трение об пол)
+    "small": (16, 1.0, 20, (120, 190, 255), 0.65),
+    "medium": (31, 3.2, 90, (170, 130, 255), 0.85),
+    "volatile": (22, 1.6, 15, (255, 150, 40), 0.75),
 }
 
 UPGRADES = {
     "range": ("ДАЛЬНИЙ ЛУЧ", "+25% к дальности\nгравитационного луча", CYAN, 4),
     "chain": ("ЦЕПНАЯ МОЛНИЯ", "Удар брошенным камнем\nбьёт молнией соседей", BLUE, 3),
     "nova": ("РАЗРЫВНАЯ ВОЛНА", "При отпускании камня\nрасходится ударная волна", MAGENTA, 3),
+    "well": ("ГРАВКОЛОДЕЦ", "Брошенный камень тянет\nврагов к себе 3.5 с", PURPLE, 3),
+    "drone": ("РОЙ ДРОНОВ", "Второй дрон и быстрее\nочередь авто-турели", YELLOW, 2),
+    "web": ("ПЛАЗМА-ПАУТИНА", "Камни в полёте оставляют\nнить, что жжёт врагов", ORANGE, 3),
     "shield": ("ЩИТ", "Полное восстановление\nи +25 к максимуму щита", GREEN, 99),
+    "overload": ("ПЕРЕГРУЗКА", "+20% урона от ударов\nи +15% скорости рывка", RED, 3),
     "turret": ("АВТО-ТУРЕЛЬ", "Дрон стреляет по\nближайшему врагу", YELLOW, 3),
     "slowmo": ("ХРОНОЗАХВАТ", "Захват камня замедляет\nвремя вокруг", PURPLE, 3),
     "repair": ("РЕМОНТ КОРПУСА", "Полное восстановление\nпрочности корпуса", RED, 99),
 }
+
+# Физика
+GRAVITY_G = 1.55e6      # сила притяжения колодца (пиксели^3 / с^2 на единицу массы)
+GRAVITY_MAX_ACC = 3000  # предел ускорения у самого центра, чтобы не «выстреливало»
+PLAYER_G = 2400.0       # слабое поле корабля: притягивает камни, но не врагов
+RESTITUTION = 0.55      # упругость стен арены
 
 
 def clamp(value, low, high):
@@ -99,6 +111,42 @@ def segment_hit(a, b, center, radius):
     if (a + direction * t).distance_to(center) <= radius:
         return t
     return None
+
+
+def ray_circle(start, direction, center, radius):
+    """Дистанция до первого касания окружности вдоль луча или None."""
+    to_center = center - start
+    along = to_center.dot(direction)
+    perp_sq = to_center.length_squared() - along * along
+    r_sq = radius * radius
+    if perp_sq > r_sq:
+        return None
+    back = math.sqrt(max(0.0, r_sq - perp_sq))
+    near, far = along - back, along + back
+    if far < 0:
+        return None
+    return near if near >= 0 else 0.0
+
+
+def gravity_accel(pos, center, strength):
+    """Ускорение от сферического поля: вектор к центру, мягкий предел у центра."""
+    delta = center - pos
+    dist_sq = delta.length_squared()
+    if dist_sq < 1e-4:
+        return V(0, 0)
+    dist = math.sqrt(dist_sq)
+    # Мягкая сердцевина: у самой точки ускорение ограничено, но не бесконечно.
+    accel = strength / (dist_sq + 900.0)
+    return delta / dist * min(accel, GRAVITY_MAX_ACC)
+
+
+def point_segment_dist(point, a, b):
+    ab = b - a
+    length_sq = ab.length_squared()
+    if length_sq < 1e-6:
+        return point.distance_to(a)
+    t = clamp((point - a).dot(ab) / length_sq, 0, 1)
+    return point.distance_to(a + ab * t)
 
 
 # ---------------------------------------------------------------- рекорд
@@ -233,6 +281,16 @@ class Sound:
         self.sounds["hurt"] = self._make(0.25, lambda t, p: s10(t) * (1 - p), 0.5)
         self.sounds["clink"] = self._make(0.12, lambda t, p: (
             sin(TAU * 1730 * t) + sin(TAU * 2410 * t)) * 0.4 * (1 - p) ** 2, 0.35)
+        n11, s11 = noise(0.6), sweep(70, 240, 0.55)
+        self.sounds["well"] = self._make(0.55, lambda t, p: (n11() * 0.9 + s11(t) * 0.6) * math.sin(math.pi * p), 0.4)
+        n12, s12 = noise(0.85), sweep(1100, 90, 0.42)
+        self.sounds["boom2"] = self._make(0.42, lambda t, p: (n12() * 2.0 + s12(t) * 0.5) * (1 - p) ** 2, 0.55)
+        s13 = sweep(240, 660, 0.14, "square")
+        self.sounds["mine"] = self._make(0.14, lambda t, p: s13(t) * (1 - p) * 0.6, 0.22)
+        n14 = noise(0.7)
+        self.sounds["web"] = self._make(0.18, lambda t, p: n14() * 0.5 * (1 - p) * (0.6 + 0.4 * sin(TAU * 220 * t)), 0.2)
+        s15 = sweep(160, 40, 0.3)
+        self.sounds["thrust"] = self._make(0.3, lambda t, p: s15(t) * (1 - p) * 0.8, 0.3)
 
     def play(self, name, gap=0.04):
         snd = self.sounds.get(name)
@@ -331,10 +389,19 @@ class Ring:
 # ---------------------------------------------------------------- объекты
 class Player:
     RADIUS = 15
+    MASS = 2.4              # масса корабля: в 2.4 раза тяжелее камня-«единицы»
+    TURN_RATE = 11.0        # скорость доводки носа к курсору
+    FUEL_MAX = 100.0
+    FUEL_USE = 34.0         # расход при разгоне
+    FUEL_REGEN = 21.0       # восстановление без тяги
+    FUEL_DELAY = 0.25       # пауза перед началом регенерации
+    SHIELD_REGEN = 7.0
+    SHIELD_DELAY_MAX = 4.2
 
     def __init__(self):
         self.pos = V(WORLD_W / 2, WORLD_H / 2)
         self.vel = V(0, 0)
+        self.accel = V(0, 0)     # фактическое ускорение за кадр: даёт визуальный наклон
         self.angle = -math.pi / 2
         self.hp = self.max_hp = 100.0
         self.shield = self.max_shield = 50.0
@@ -345,18 +412,26 @@ class Player:
         self.dash_max_cooldown = 1.8
         self.thrust = V(0, 0)
         self.trail = []
+        self.fuel = self.FUEL_MAX
+        self.fuel_delay = 0.0
+        self.boost = 0.0         # накопленный «рывок» от гравитации, сгорает сам
+        self.overload_time = 0.0 # перегрузка щита (апгрейд)
+        self.hit_flash = 0.0
 
 
 class Asteroid:
     def __init__(self, pos, kind, vel=None):
-        radius, mass, hp, color = ASTEROID_TYPES[kind]
+        radius, mass, hp, color, friction = ASTEROID_TYPES[kind]
         self.kind = kind
         self.pos = V(pos)
+        self.prev = V(pos)          # позиция на прошлом шаге - для верлет-интеграции
         self.vel = V(vel) if vel is not None else from_angle(random.uniform(0, TAU), random.uniform(15, 60))
         self.radius = radius
         self.mass = mass
         self.hp = hp
+        self.max_hp = hp
         self.color = color
+        self.friction = friction
         self.angle = random.uniform(0, TAU)
         self.spin = random.uniform(-1.2, 1.2)
         count = 7 if kind == "small" else 11
@@ -366,6 +441,26 @@ class Asteroid:
         self.dead = False
         self.hit_cooldown = {}
         self.trail = []
+        # Гравитационный колодец / паутина: привязаны к последнему броску.
+        self.well = 0.0
+        self.web = []
+        self.roll = 0.0             # накопленный поворот для перекатывания
+
+
+class Mine:
+    """Лазерная мина: держится на месте и стреляет короткими лучами."""
+
+    def __init__(self, pos, wave):
+        self.pos = V(pos)
+        self.vel = V(0, 0)
+        self.radius = 13
+        self.life = 22.0
+        self.cooldown = random.uniform(1.2, 2.2)
+        self.spin = random.uniform(-2.0, 2.0)
+        self.angle = 0.0
+        self.flash = 0.0
+        self.wave = wave
+        self.dead = False
 
 
 class Enemy:
@@ -374,6 +469,7 @@ class Enemy:
         "interceptor": (16, 30, 100, RED),
         "sniper": (18, 40, 175, MAGENTA),
         "shielder": (27, 90, 300, YELLOW),
+        "kamikaze": (14, 22, 140, ORANGE),
     }
 
     def __init__(self, pos, kind, wave):
@@ -394,6 +490,7 @@ class Enemy:
         self.aim_angle = 0.0
         self.strafe = random.choice((-1, 1))
         self.speed_mult = min(1.5, 1 + 0.035 * (wave - 1))
+        self.charge = 0.0        # заряд камикадзе
         self.dead = False
 
 
@@ -412,12 +509,19 @@ class World:
     AIM_DURATION = 1.35
     AIM_LOCK = 0.4
     SHIELD_ARC = math.radians(70)
+    WELL_RADIUS = 260
+    WELL_TIME = 3.5
 
     def __init__(self, sound):
         self.sound = sound
         self.player = Player()
+        # Гравитационный колодец в центре арены: ломает прямые броски и даёт «орбитальный» геймплей.
+        self.well_pos = V(WORLD_W / 2 + 400, WORLD_H / 2 - 170)
+        self.well_radius = 92
+        self.well_pulse = 0.0
         self.asteroids = []
         self.enemies = []
+        self.mines = []
         self.bullets = []
         self.particles = []
         self.rings = []
@@ -435,6 +539,8 @@ class World:
         self.nova_cooldown = 0.0
         self.turret_timer = 0.0
         self.turret_angle = 0.0
+        self.turret_alt = 0.0
+        self.turret_timer2 = 0.0
         self.slow_energy = 1.0
         self.slow_active = False
         self.spawn_queue = []
@@ -445,9 +551,26 @@ class World:
         self.game_over = False
         self.wave_cleared = False
         self.time = 0.0
+        self.boost_glow = 0.0
         for _ in range(26):
             self.spawn_asteroid(min_distance=200)
         self.next_wave()
+
+    # ---------- гравитация
+    def gravity(self, pos):
+        """Суммарное гравитационное ускорение в точке: колодец + слабое поле корабля."""
+        accel = gravity_accel(pos, self.well_pos, GRAVITY_G)
+        player = self.player
+        if not self.game_over:
+            # Поле корабля затухает плавно и заметно только вблизи: оно помогает ловить камни,
+            # но не «ломает» орбиты вокруг колодца.
+            delta = player.pos - pos
+            dist = delta.length()
+            if dist > 1:
+                fade = clamp((220.0 - dist) / 120.0, 0.0, 1.0)
+                if fade > 0:
+                    accel += gravity_accel(pos, player.pos, PLAYER_G) * (fade * fade)
+        return accel
 
     # ---------- волны и спавн
     @property
@@ -464,12 +587,17 @@ class World:
         queue = ["interceptor"] * min(12, 2 + n)
         queue += ["sniper"] * min(7, n - 1)
         queue += ["shielder"] * (min(6, (n - 1) // 2 + 1) if n >= 3 else 0)
+        if n >= 4:
+            queue += ["kamikaze"] * min(6, (n - 3) // 2 + 1)
         random.shuffle(queue)
         self.spawn_queue = queue
         self.spawn_timer = 0.8
         self.clear_timer = 0.0
         self.wave_cleared = False
         self.wave_banner = 2.2
+        if n >= 5:
+            for _ in range(min(4, (n - 4) // 2 + 1)):
+                self.spawn_mine()
 
     def random_point(self, min_distance):
         point = V(WORLD_W / 2, WORLD_H / 2)
@@ -479,10 +607,23 @@ class World:
                 break
         return point
 
+    def spawn_mine(self):
+        for _ in range(20):
+            pos = self.random_point(320)
+            if pos.distance_to(self.well_pos) > self.well_radius + 90:
+                self.mines.append(Mine(pos, self.wave))
+                self.rings.append(Ring(pos, 40, ORANGE, 0.5))
+                return
+
     def spawn_asteroid(self, min_distance=650):
         roll = random.random()
         kind = "small" if roll < 0.5 else ("medium" if roll < 0.8 else "volatile")
-        self.asteroids.append(Asteroid(self.random_point(min_distance), kind))
+        for _ in range(8):
+            pos = self.random_point(min_distance)
+            if pos.distance_to(self.well_pos) > self.well_radius + 80:
+                self.asteroids.append(Asteroid(pos, kind))
+                return
+        self.asteroids.append(Asteroid(pos, kind))
 
     def update_spawning(self, dt):
         self.spawn_timer -= dt
@@ -503,7 +644,7 @@ class World:
                 self.wave_cleared = True
 
     def roll_upgrades(self):
-        pool = [k for k in UPGRADES if k != "repair" and self.upgrades[k] < UPGRADES[k][3]]
+        pool = [k for k in UPGRADES if k not in ("repair", "shield") and self.upgrades[k] < UPGRADES[k][3]]
         choices = random.sample(pool, min(3, len(pool)))
         if len(choices) < 3:
             choices.append("repair")
@@ -517,10 +658,18 @@ class World:
             player.shield = player.max_shield
         elif key == "repair":
             player.hp = player.max_hp
+        elif key == "overload":
+            player.overload_time = 999.0     # постоянный пассивный бонус
+        elif key == "drone":
+            self.turret_timer2 = 0.6
         player.hp = min(player.max_hp, player.hp + 15)
         player.invuln = 1.5
         self.bullets = []
         self.sound.play("upgrade", 0)
+
+    @property
+    def damage_scale(self):
+        return 1.0 + 0.2 * self.upgrades["overload"]
 
     # ---------- эффекты
     def burst(self, pos, color, count, speed, life=0.6, size=7):
@@ -542,11 +691,20 @@ class World:
         player = self.player
         if self.game_over or player.invuln > 0 or player.dash_time > 0:
             return False
+        overload = self.upgrades["overload"]
+        if overload > 0 and player.shield > 1 and source is not None:
+            # Перегрузка щита: часть урона отражается обратно в источник.
+            reflect = damage * (0.22 + 0.12 * overload)
+            for enemy in self.enemies:
+                if not enemy.dead and enemy.pos.distance_to(source) < enemy.radius + 26:
+                    self.damage_enemy(enemy, reflect, source=player.pos, pierce=True)
+            self.rings.append(Ring(player.pos, 46, CYAN, 0.25))
         absorbed = min(player.shield, damage)
         player.shield -= absorbed
         player.hp -= damage - absorbed
-        player.shield_delay = 5.0
+        player.shield_delay = player.SHIELD_DELAY_MAX
         player.invuln = 0.7
+        player.hit_flash = 0.25
         self.combo = 0
         self.add_shake(0.45)
         self.burst(player.pos, CYAN if absorbed else RED, 18, 260)
@@ -593,6 +751,25 @@ class World:
         self.rings.append(Ring(enemy.pos, enemy.radius * 3.5, enemy.color))
         self.add_shake(0.25)
         self.sound.play("boom", 0.08)
+        if enemy.kind == "kamikaze":
+            self.kamikaze_blast(enemy.pos, 0.5)
+
+    def kamikaze_blast(self, pos, scale=1.0):
+        """Взрыв камикадзе: бьёт всех рядом, включая других врагов и корабль."""
+        radius = 110 * scale
+        self.rings.append(Ring(pos, radius, ORANGE, 0.4))
+        self.burst(pos, ORANGE, int(26 * scale), 420, 0.6, 9)
+        self.add_shake(0.3 * scale)
+        self.sound.play("boom2", 0.1)
+        for enemy in list(self.enemies):
+            if not enemy.dead and enemy.pos.distance_to(pos) < radius + enemy.radius:
+                if self.damage_enemy(enemy, 45 * scale, source=pos, pierce=True):
+                    enemy.vel += safe_norm(enemy.pos - pos) * 260
+        for ast in self.asteroids:
+            if not ast.dead and ast.pos.distance_to(pos) < radius + ast.radius:
+                ast.vel += safe_norm(ast.pos - pos) * (300 / ast.mass)
+        if self.player.pos.distance_to(pos) < radius + self.player.RADIUS:
+            self.hurt_player(22 * scale, pos)
 
     def add_combo(self, speed):
         self.combo += 1 + int(speed // 650)
@@ -664,10 +841,15 @@ class World:
                                                asteroid.vel * 0.35 + offset * 5))
 
     # ---------- гравитационный луч
+    def beam_limit(self, start, direction, reach):
+        """До какой дистанции луч реально дотягивается: ядро колодца его съедает."""
+        hit = ray_circle(start, direction, self.well_pos, self.well_radius)
+        return reach if hit is None else min(reach, hit)
+
     def find_grab_target(self):
         player = self.player
-        reach = self.beam_range
         direction = safe_norm(self.aim - player.pos)
+        reach = self.beam_limit(player.pos, direction, self.beam_range)
         end = player.pos + direction * reach
         best, best_key = None, None
         for ast in self.asteroids:
@@ -699,12 +881,19 @@ class World:
         ast.vel = ast.vel * 1.12 + direction * (430 / math.sqrt(ast.mass))
         if ast.vel.length() > 1600:
             ast.vel.scale_to_length(1600)
+        # Угловой момент от плеча: чем дальше камень от корабля, тем сильнее закручивается.
         arm = ast.pos - player.pos
         if arm.length_squared() > 1:
             omega = arm.cross(ast.vel - player.vel) / arm.length_squared()
             ast.spin = clamp(omega * 1.5, -14, 14)
+        ast.prev = V(ast.pos)
         ast.thrown = 2.4
         ast.hit_cooldown = {}
+        ast.well = 0.0
+        ast.web = []
+        level = self.upgrades["well"]
+        if level > 0:
+            ast.well = self.WELL_TIME + 0.6 * level
         self.sound.play("throw")
         level = self.upgrades["nova"]
         if level > 0 and self.nova_cooldown <= 0:
@@ -737,18 +926,36 @@ class World:
             direction = safe_norm(move)
         else:
             direction = safe_norm(self.aim - player.pos)
-        player.vel = direction * 980
+        power = 980 * (1 + 0.15 * self.upgrades["overload"])
+        player.vel = direction * power
         player.dash_time = 0.22
         player.invuln = max(player.invuln, 0.32)
         player.dash_cooldown = player.dash_max_cooldown
         self.burst(player.pos, CYAN, 22, 240, 0.4, 8)
         self.sound.play("dash")
 
+    # ---------- вспомогательный прыжок тягой
+    def boost(self):
+        """Двойной прыжок: импульс в сторону курсора, тратит топливо."""
+        player = self.player
+        if self.game_over or player.fuel < 30:
+            return False
+        direction = safe_norm(self.aim - player.pos)
+        player.vel += direction * 430
+        player.fuel -= 30
+        player.fuel_delay = Player.FUEL_DELAY
+        player.invuln = max(player.invuln, 0.12)
+        self.burst(player.pos - direction * 12, BLUE, 16, 260, 0.4, 7)
+        self.rings.append(Ring(player.pos, 40, BLUE, 0.25))
+        self.sound.play("thrust")
+        return True
+
     # ---------- обновление
     def update(self, dt, move, aim, beam):
         self.aim = V(aim)
         self.beam_on = beam and not self.game_over
         self.time += dt
+        self.well_pulse += dt
 
         if self.beam_on and self.held is None:
             target = self.find_grab_target()
@@ -756,6 +963,7 @@ class World:
                 self.held = target
                 target.held = True
                 target.thrown = 0
+                target.well = 0.0
                 self.sound.play("grab")
         elif not self.beam_on and self.held is not None:
             self.release(throw=not self.game_over)
@@ -773,10 +981,16 @@ class World:
                 self.slow_energy = min(1.0, self.slow_energy + dt / 4.0)
 
         wdt = dt * scale
+        # Физика идёт подшагами: мелкий шаг = устойчивые орбиты и точные столкновения.
+        steps = max(1, min(6, int(math.ceil(wdt * 90))))
+        sdt = wdt / steps
         self.update_player(dt, move)
         if self.held is not None:
             self.update_held(dt)
-        self.update_asteroids(wdt, dt)
+        for _ in range(steps):
+            self.apply_gravity(sdt)
+            self.update_asteroids(sdt, dt)
+        self.update_mines(wdt)
         self.update_enemies(wdt)
         self.update_bullets(dt, wdt)
         if not self.game_over:
@@ -787,27 +1001,76 @@ class World:
         self.asteroids = [a for a in self.asteroids if not a.dead]
         self.enemies = [e for e in self.enemies if not e.dead]
         self.bullets = [b for b in self.bullets if not b.dead]
+        self.mines = [m for m in self.mines if not m.dead]
+
+    def apply_gravity(self, sdt):
+        """Гравитация действует на свободные камни. Удерживаемый лучом камень - нет."""
+        for ast in self.asteroids:
+            if ast.dead or ast.held:
+                continue
+            accel = self.gravity(ast.pos)
+            ast.vel += accel * sdt
+            # Диссипация только в поле колодца и только вдоль радиуса: гасит лишнее «падение»,
+            # но не касательную скорость, поэтому орбиты живут долго.
+            delta = self.well_pos - ast.pos
+            dist = delta.length()
+            if 90 < dist < 640:
+                radial = delta / dist
+                outward = ast.vel.dot(radial)
+                free_fall = math.sqrt(2 * GRAVITY_G * max(0.0, 1 / 300.0 - 1 / dist))
+                # Лишнюю скорость внутрь (сильнее свободного падения) срезаем плавно.
+                if outward < -free_fall:
+                    ast.vel -= radial * (outward + free_fall) * (1 - math.exp(-2.5 * sdt))
+            # Приливная сила: у колодца камень рвёт на части (медленно, зато красиво).
+            if ast.pos.distance_to(self.well_pos) < self.well_radius + ast.radius + 12:
+                ast.hp -= 26 * sdt
+                if random.random() < 12 * sdt:
+                    self.particles.append(Particle(ast.pos, from_angle(random.uniform(0, TAU), 90), 0.3, ORANGE, 4))
+                # Горизонт событий не пропускает камни: их выталкивает наружу, гася скорость внутрь.
+                to_core = ast.pos - self.well_pos
+                gap = to_core.length() - (self.well_radius * 0.62 + ast.radius)
+                if gap < 0:
+                    normal = safe_norm(to_core)
+                    ast.pos = self.well_pos + normal * (self.well_radius * 0.62 + ast.radius)
+                    inward = ast.vel.dot(normal)
+                    if inward < 0:
+                        ast.vel -= normal * inward * 1.4
 
     def update_player(self, dt, move):
         p = self.player
         p.invuln = max(0.0, p.invuln - dt)
         p.dash_cooldown = max(0.0, p.dash_cooldown - dt)
         p.shield_delay = max(0.0, p.shield_delay - dt)
+        p.hit_flash = max(0.0, p.hit_flash - dt)
+        p.fuel_delay = max(0.0, p.fuel_delay - dt)
+        p.boost = max(0.0, p.boost - dt * 2.2)
         if p.shield_delay <= 0 and not self.game_over:
-            p.shield = min(p.max_shield, p.shield + 6 * dt)
+            p.shield = min(p.max_shield, p.shield + Player.SHIELD_REGEN * dt)
         if self.game_over:
             p.thrust = V(0, 0)
+            p.accel = V(0, 0)
             return
+        old_vel = V(p.vel)
         p.thrust = safe_norm(move) if move.length_squared() > 0 else V(0, 0)
         if p.dash_time > 0:
             p.dash_time -= dt
             self.particles.append(Particle(p.pos, (0, 0), 0.25, CYAN, 15))
         else:
-            p.vel += p.thrust * 760 * dt
+            thrusting = p.thrust.length_squared() > 0 and p.fuel > 0
+            if thrusting:
+                # Топливо ограничивает непрерывный разгон: тяга есть, но не бесконечная.
+                p.vel += p.thrust * 800 * dt
+                p.fuel = max(0.0, p.fuel - Player.FUEL_USE * dt)
+                p.fuel_delay = Player.FUEL_DELAY
+            else:
+                if p.fuel_delay <= 0:
+                    p.fuel = min(Player.FUEL_MAX, p.fuel + Player.FUEL_REGEN * dt)
             p.vel *= math.exp(-1.15 * dt)
             if p.vel.length() > 460:
                 p.vel *= math.exp(-4.0 * dt)
         p.pos += p.vel * dt
+        p.accel = (p.vel - old_vel) / max(dt, 1e-4)
+        # Ограничение арены с мягким отскоком и «гравитационной подушкой» у края.
         for axis, limit in ((0, WORLD_W), (1, WORLD_H)):
             if p.pos[axis] < p.RADIUS:
                 p.pos[axis] = p.RADIUS
@@ -815,10 +1078,22 @@ class World:
             elif p.pos[axis] > limit - p.RADIUS:
                 p.pos[axis] = limit - p.RADIUS
                 p.vel[axis] = -abs(p.vel[axis]) * 0.5
+        # Отталкивание от ядра колодца: внутрь нельзя, по касательной - можно.
+        to_core = p.pos - self.well_pos
+        gap = to_core.length() - (self.well_radius + p.RADIUS)
+        if gap < 0:
+            normal = safe_norm(to_core)
+            p.pos = self.well_pos + normal * (self.well_radius + p.RADIUS)
+            inward = p.vel.dot(normal)
+            if inward < 0:
+                p.vel -= normal * inward * 1.6
+            if abs(p.vel.dot(normal)) > 120:
+                self.burst(p.pos, PURPLE, 6, 160, 0.3, 5)
         look = self.aim - p.pos
         if look.length_squared() > 4:
-            p.angle = math.atan2(look.y, look.x)
-        if p.thrust.length_squared() > 0:
+            target = math.atan2(look.y, look.x)
+            p.angle += clamp(angle_diff(target, p.angle), -Player.TURN_RATE * dt, Player.TURN_RATE * dt)
+        if p.thrust.length_squared() > 0 and p.fuel > 0:
             vel = -p.thrust * random.uniform(180, 300) + p.vel * 0.5
             vel.rotate_ip(random.uniform(-16, 16))
             self.particles.append(Particle(p.pos - p.thrust * 15, vel, 0.28, BLUE, 7))
@@ -848,14 +1123,35 @@ class World:
                 self.break_asteroid(ast)
                 continue
             step = dt if ast.held else wdt
+            ast.prev = V(ast.pos)
             ast.pos += ast.vel * step
             ast.angle += ast.spin * step
+            if ast.well > 0 and not ast.held:
+                ast.well = max(0.0, ast.well - step)
+            # Паутина: брошенный камень тянет за собой нить, что жжёт врагов.
+            if self.upgrades["web"] > 0 and ast.thrown > 0 and not ast.held:
+                ast.web.append((V(ast.pos), 0.55))
+                if len(ast.web) > 26:
+                    del ast.web[0]
+            for i in range(len(ast.web) - 1, -1, -1):
+                point, life = ast.web[i]
+                life -= step
+                if life <= 0:
+                    del ast.web[i]
+                else:
+                    ast.web[i] = (point, life)
             if ast.thrown > 0:
                 ast.thrown -= step
             elif not ast.held:
                 speed = ast.vel.length()
-                if speed > 70:
-                    ast.vel *= math.exp(-1.1 * step)
+                # В поле колодца воздушное трение выключено: иначе орбиты быстро гаснут.
+                in_field = ast.pos.distance_to(self.well_pos) < 700
+                if speed > 40 and not in_field:
+                    # Тяжёлые камни держат инерцию дольше - масса определяет «плавучесть».
+                    ast.vel *= math.exp(-(0.55 + 0.45 * ast.friction) * step)
+            # Перекатывание по стене: угловая скорость подстраивается под скорость скольжения.
+            if ast.spin != 0 and ast.vel.length() > 30:
+                ast.roll += abs(ast.spin) * step
             for key in list(ast.hit_cooldown):
                 ast.hit_cooldown[key] -= step
                 if ast.hit_cooldown[key] <= 0:
@@ -865,7 +1161,11 @@ class World:
                 if ast.pos[axis] < low or ast.pos[axis] > high:
                     impact = abs(ast.vel[axis])
                     ast.pos[axis] = clamp(ast.pos[axis], low, high)
-                    ast.vel[axis] *= -0.7
+                    ast.vel[axis] *= -RESTITUTION
+                    # Касательная составляющая гасится трением поверхности.
+                    other = 1 - axis
+                    ast.vel[other] *= (1 - 0.35 * ast.friction)
+                    ast.spin += ast.vel[other] * 0.004 * (1 if ast.vel[other] > 0 else -1)
                     if impact > 500:
                         self.burst(ast.pos, ast.color, 8, 200, 0.4, 6)
                         self.sound.play("hit", 0.1)
@@ -877,10 +1177,38 @@ class World:
                     del ast.trail[0]
             elif ast.trail:
                 del ast.trail[0]
+            if ast.well > 0 and not ast.held:
+                self.apply_well(ast, wdt)
             self.asteroid_vs_enemies(ast)
             if not ast.dead:
                 self.asteroid_vs_player(ast)
         self.asteroid_collisions()
+
+    def apply_well(self, ast, dt):
+        """Гравитационный колодец апгрейда: тянет врагов к камню."""
+        level = self.upgrades["well"]
+        radius = self.WELL_RADIUS
+        for enemy in self.enemies:
+            if enemy.dead or enemy.warp > 0:
+                continue
+            delta = ast.pos - enemy.pos
+            dist_sq = delta.length_squared()
+            if dist_sq > radius * radius or dist_sq < 1:
+                continue
+            dist = math.sqrt(dist_sq)
+            pull = (1 - dist / radius) * (620 + 200 * level)
+            enemy.vel += delta / dist * pull * dt
+            enemy.stun = max(enemy.stun, 0.12)
+        for other in self.asteroids:
+            if other is ast or other.dead or other.held:
+                continue
+            delta = ast.pos - other.pos
+            dist_sq = delta.length_squared()
+            if 1 < dist_sq < (radius * 0.8) ** 2:
+                other.vel += delta / math.sqrt(dist_sq) * (260 / other.mass) * dt
+        if random.random() < 18 * dt:
+            self.particles.append(Particle(ast.pos + from_angle(random.uniform(0, TAU), radius),
+                                           from_angle(random.uniform(0, TAU), 60), 0.4, PURPLE, 5))
 
     def asteroid_vs_enemies(self, ast):
         for enemy in self.enemies:
@@ -902,7 +1230,7 @@ class World:
                     self.explode(ast)
                     return
                 heavy = ast.kind == "medium"
-                damage = (speed - 150) * 0.065 * math.sqrt(ast.mass)
+                damage = (speed - 150) * 0.065 * math.sqrt(ast.mass) * self.damage_scale
                 if self.damage_enemy(enemy, damage, source=ast.pos, pierce=heavy):
                     self.add_combo(speed)
                     self.score += int(damage * self.multiplier)
@@ -970,16 +1298,28 @@ class World:
                     continue
                 dist = math.sqrt(dist_sq)
                 normal = safe_norm(offset)
-                inv_a, inv_b = 1 / a.mass, 1 / b.mass
+                tangent = V(-normal.y, normal.x)
+                inv_a = 0.0 if a.held else 1 / a.mass
+                inv_b = 0.0 if b.held else 1 / b.mass
+                if inv_a + inv_b <= 0:
+                    continue
+                # Разводим по массам: тяжёлый камень почти не сдвигается.
                 overlap = (reach - dist) / (inv_a + inv_b)
                 a.pos -= normal * overlap * inv_a
                 b.pos += normal * overlap * inv_b
-                closing = (a.vel - b.vel).dot(normal)
+                relative = a.vel - b.vel
+                closing = relative.dot(normal)
                 if closing <= 0:
                     continue
-                impulse = 1.75 * closing / (inv_a + inv_b)
+                impulse = (1.0 + RESTITUTION) * closing / (inv_a + inv_b)
                 a.vel -= normal * impulse * inv_a
                 b.vel += normal * impulse * inv_b
+                # Трение по касательной: камни начинают крутиться друг об друга.
+                tangent_speed = relative.dot(tangent)
+                friction = 0.18 * abs(impulse)
+                slip = clamp(-tangent_speed / (inv_a + inv_b), -friction, friction)
+                a.vel -= tangent * slip * inv_a
+                b.vel += tangent * slip * inv_b
                 if closing > 200:
                     point = a.pos + normal * a.radius
                     self.burst(point, WHITE, 6, 200, 0.35, 5)
@@ -1010,12 +1350,16 @@ class World:
                 enemy.vel *= math.exp(-2.2 * dt)
                 if enemy.kind == "sniper":
                     enemy.aim_time = 0.0
+                if enemy.kind == "kamikaze":
+                    enemy.charge = 0.0
             elif enemy.kind == "interceptor":
                 lead = p.pos + p.vel * min(0.7, distance / 600)
                 wanted = safe_norm(lead - enemy.pos) * 335 * enemy.speed_mult
                 enemy.vel += (wanted - enemy.vel) * min(1.0, 2.1 * dt)
                 if enemy.vel.length_squared() > 100:
                     enemy.angle = math.atan2(enemy.vel.y, enemy.vel.x)
+            elif enemy.kind == "kamikaze":
+                self.update_kamikaze(enemy, dt, direction, distance)
             elif enemy.kind == "sniper":
                 self.update_sniper(enemy, dt, direction, distance, facing)
             else:
@@ -1023,6 +1367,10 @@ class World:
                 enemy.angle += clamp(angle_diff(facing, enemy.angle), -turn, turn)
                 wanted = direction * 105 * enemy.speed_mult
                 enemy.vel += (wanted - enemy.vel) * min(1.0, 1.6 * dt)
+
+            # Гравитация колодца действует на всё, кроме тяжёлых щитоносцев.
+            if enemy.kind != "shielder" and not self.game_over:
+                enemy.vel += gravity_accel(enemy.pos, self.well_pos, GRAVITY_G * 0.45) * dt
 
             for other in self.enemies:
                 if other is enemy or other.dead or other.warp > 0:
@@ -1035,13 +1383,48 @@ class World:
             enemy.pos += enemy.vel * dt
             enemy.pos.x = clamp(enemy.pos.x, enemy.radius, WORLD_W - enemy.radius)
             enemy.pos.y = clamp(enemy.pos.y, enemy.radius, WORLD_H - enemy.radius)
+            # Внутрь ядра колодца врагов не пускает, по краю они проскальзывают.
+            core = enemy.pos - self.well_pos
+            if core.length() < self.well_radius + enemy.radius:
+                enemy.pos = self.well_pos + safe_norm(core) * (self.well_radius + enemy.radius)
 
             reach = enemy.radius + p.RADIUS
             if not self.game_over and enemy.pos.distance_squared_to(p.pos) < reach * reach:
+                if enemy.kind == "kamikaze":
+                    if not enemy.dead:
+                        enemy.dead = True
+                        self.score += int(enemy.score * self.multiplier)
+                        self.kamikaze_blast(enemy.pos)
+                    continue
                 damage = {"interceptor": 18, "sniper": 10, "shielder": 24}[enemy.kind]
                 if self.hurt_player(damage, enemy.pos):
                     enemy.vel = safe_norm(enemy.pos - p.pos) * 340
                     enemy.stun = 0.7
+
+    def update_kamikaze(self, enemy, dt, direction, distance):
+        """Камикадзе: кружит, копит заряд, потом таранит на большой скорости."""
+        p = self.player
+        side = V(-direction.y, direction.x) * enemy.strafe
+        if enemy.charge > 0:
+            enemy.charge -= dt
+            enemy.vel += direction * 2600 * dt
+            if enemy.vel.length() > 760:
+                enemy.vel.scale_to_length(760)
+            enemy.angle = math.atan2(enemy.vel.y, enemy.vel.x)
+            if random.random() < 40 * dt:
+                self.particles.append(Particle(enemy.pos, -enemy.vel * 0.4, 0.25, ORANGE, 6))
+            return
+        # Кружит по дуге и ждёт окна для атаки.
+        orbit = side * 220 + direction * (90 if distance > 300 else -60)
+        enemy.vel += (orbit * enemy.speed_mult - enemy.vel) * min(1.0, 2.4 * dt)
+        enemy.angle = math.atan2(direction.y, direction.x)
+        enemy.cooldown -= dt
+        if enemy.cooldown <= 0 and distance < 520:
+            enemy.charge = 1.4
+            enemy.cooldown = random.uniform(2.4, 3.6)
+            enemy.strafe = -enemy.strafe
+            self.rings.append(Ring(enemy.pos, 44, ORANGE, 0.35))
+            self.sound.play("mine", 0.1)
 
     def update_sniper(self, enemy, dt, direction, distance, facing):
         if enemy.aim_time > 0:
@@ -1075,16 +1458,26 @@ class World:
             self.sound.play("charge", 0.2)
 
     def beam_end(self, start, angle, length=1100):
-        """Конец луча снайпера: астероиды его перекрывают."""
-        end = start + from_angle(angle, length)
+        """Конец луча снайпера: астероиды, мины и ядро колодца его перекрывают."""
+        direction = from_angle(angle)
+        end = start + direction * length
         nearest, blocker = length, None
+        core = ray_circle(start, direction, self.well_pos, self.well_radius)
+        if core is not None and core < nearest:
+            nearest, blocker = core, None
         for ast in self.asteroids:
             if ast.dead:
                 continue
             along = segment_hit(start, end, ast.pos, ast.radius)
             if along is not None and along < nearest:
                 nearest, blocker = along, ast
-        return start + from_angle(angle, nearest), blocker
+        for mine in self.mines:
+            if mine.dead:
+                continue
+            along = segment_hit(start, end, mine.pos, mine.radius)
+            if along is not None and along < nearest:
+                nearest, blocker = along, mine
+        return start + direction * nearest, blocker
 
     def sniper_fire(self, enemy):
         start = enemy.pos + from_angle(enemy.aim_angle, enemy.radius)
@@ -1093,7 +1486,11 @@ class World:
         self.burst(end, MAGENTA, 12, 260, 0.4, 6)
         self.sound.play("laser")
         if blocker is not None:
-            blocker.hp -= 18
+            if isinstance(blocker, Mine):
+                blocker.dead = True
+                self.burst(blocker.pos, ORANGE, 10, 200, 0.35, 5)
+            else:
+                blocker.hp -= 18
         if segment_hit(start, end, self.player.pos, self.player.RADIUS + 3) is not None:
             self.hurt_player(26, start)
 
@@ -1112,28 +1509,95 @@ class World:
                     b.dead = True
                     break
 
+    def update_mines(self, dt):
+        p = self.player
+        for mine in self.mines:
+            if mine.dead:
+                continue
+            mine.life -= dt
+            mine.angle += mine.spin * dt
+            mine.flash = max(0.0, mine.flash - dt)
+            if mine.life <= 0:
+                mine.dead = True
+                self.burst(mine.pos, ORANGE, 12, 220, 0.4, 6)
+                continue
+            mine.cooldown -= dt
+            if mine.cooldown <= 0 and not self.game_over:
+                target = p.pos if p.pos.distance_to(mine.pos) < 520 else self.nearest_enemy(mine.pos, 380)
+                if target is not None:
+                    mine.cooldown = max(1.3, 2.6 - 0.08 * mine.wave)
+                    start = mine.pos + safe_norm(target - mine.pos) * mine.radius
+                    end = start + safe_norm(target - mine.pos) * 520
+                    self.arcs.append([lightning_points(start, end, 5), 0.12])
+                    self.burst(start, ORANGE, 6, 180, 0.25, 5)
+                    self.sound.play("mine", 0.12)
+                    if segment_hit(start, end, p.pos, p.RADIUS + 2) is not None:
+                        self.hurt_player(14, mine.pos)
+            # Камни сбивают мины.
+            for ast in self.asteroids:
+                if ast.dead or ast.held:
+                    continue
+                if ast.pos.distance_to(mine.pos) < ast.radius + mine.radius:
+                    mine.dead = True
+                    self.burst(mine.pos, ORANGE, 14, 260, 0.4, 6)
+                    ast.vel *= 0.85
+                    break
+            # Корабль может таранить мину в рывке.
+            if not mine.dead and not self.game_over and p.dash_time > 0 and p.pos.distance_to(mine.pos) < p.RADIUS + mine.radius + 6:
+                mine.dead = True
+                self.score += 50
+                self.burst(mine.pos, YELLOW, 18, 300, 0.5, 7)
+                self.sound.play("boom2", 0.1)
+
+    def nearest_enemy(self, pos, reach):
+        best, best_sq = None, reach * reach
+        for enemy in self.enemies:
+            if enemy.dead or enemy.warp > 0:
+                continue
+            dist_sq = enemy.pos.distance_squared_to(pos)
+            if dist_sq < best_sq:
+                best, best_sq = enemy, dist_sq
+        return best
+
     def turret_pos(self):
         return self.player.pos + from_angle(self.turret_angle, 38)
+
+    def turret_pos2(self):
+        return self.player.pos + from_angle(self.turret_alt, 38)
+
+    def fire_turret(self, pos, level):
+        targets = [e for e in self.enemies if not e.dead and e.warp <= 0 and e.pos.distance_to(pos) < 460
+                   and not self.shield_blocks(e, pos)]
+        if not targets:
+            return False
+        target = min(targets, key=lambda e: e.pos.distance_squared_to(pos))
+        lead = target.pos + target.vel * (pos.distance_to(target.pos) / 900)
+        self.bullets.append(Bullet(pos, safe_norm(lead - pos) * 900, 7 + 3 * level))
+        self.sound.play("turret")
+        return True
 
     def update_turret(self, dt):
         level = self.upgrades["turret"]
         self.nova_cooldown = max(0.0, self.nova_cooldown - dt)
         if level <= 0:
             return
-        self.turret_angle += dt * 2.2
+        drones = 1 + self.upgrades["drone"]
+        speed = 2.2 * (1 + 0.35 * self.upgrades["drone"])
+        self.turret_angle += dt * speed
+        self.turret_alt -= dt * speed
         self.turret_timer -= dt
-        if self.turret_timer > 0:
-            return
-        pos = self.turret_pos()
-        targets = [e for e in self.enemies if not e.dead and e.warp <= 0 and e.pos.distance_to(pos) < 460
-                   and not self.shield_blocks(e, pos)]
-        if not targets:
-            return
-        target = min(targets, key=lambda e: e.pos.distance_squared_to(pos))
-        lead = target.pos + target.vel * (pos.distance_to(target.pos) / 900)
-        self.bullets.append(Bullet(pos, safe_norm(lead - pos) * 900, 7 + 3 * level))
-        self.turret_timer = 0.95 / (1 + 0.35 * (level - 1))
-        self.sound.play("turret")
+        if self.turret_timer <= 0:
+            if self.fire_turret(self.turret_pos(), level):
+                self.turret_timer = 0.95 / (1 + 0.35 * (level - 1) + 0.4 * self.upgrades["drone"])
+            else:
+                self.turret_timer = 0.15
+        if drones > 1:
+            self.turret_timer2 -= dt
+            if self.turret_timer2 <= 0:
+                if self.fire_turret(self.turret_pos2(), level):
+                    self.turret_timer2 = 1.2 / (1 + 0.35 * (level - 1) + 0.4 * self.upgrades["drone"])
+                else:
+                    self.turret_timer2 = 0.15
 
     def update_effects(self, dt):
         for part in self.particles:
@@ -1157,6 +1621,25 @@ class World:
                 self.combo = 0
         self.shake = max(0.0, self.shake - 1.6 * dt)
         self.wave_banner = max(0.0, self.wave_banner - dt)
+        self.boost_glow = max(0.0, self.boost_glow - dt * 1.4)
+        # Плазма-паутина: нить жжёт всех, кто её касается.
+        web_level = self.upgrades["web"]
+        if web_level > 0:
+            for ast in self.asteroids:
+                if not ast.web:
+                    continue
+                for enemy in self.enemies:
+                    if enemy.dead or enemy.warp > 0:
+                        continue
+                    for point, _life in ast.web:
+                        if enemy.pos.distance_to(point) < enemy.radius + 14:
+                            if id(enemy) not in ast.hit_cooldown:
+                                ast.hit_cooldown[id(enemy)] = 0.35
+                                self.damage_enemy(enemy, (6 + 4 * web_level) * self.damage_scale,
+                                                  source=point, pierce=True)
+                                enemy.vel *= 0.92
+                                self.burst(point, ORANGE, 4, 140, 0.25, 4)
+                            break
 
 
 # ---------------------------------------------------------------- приложение
@@ -1332,6 +1815,8 @@ class Game:
                     self.do_action("menu")
             elif code == SC_SPACE and self.state == "play":
                 self.world.dash(self.move_vector())
+            elif code == SC_SHIFT and self.state == "play":
+                self.world.boost()
             elif self.state == "upgrade" and code in SC_CHOICE:
                 self.choose_upgrade(SC_CHOICE[code])
             elif code in SC_ENTER or code == SC_SPACE:
@@ -1427,6 +1912,37 @@ class Game:
         rect = pygame.Rect(int(-cam.x), int(-cam.y), WORLD_W, WORLD_H)
         pygame.draw.rect(surf, (45, 20, 80), rect, 9)
         pygame.draw.rect(surf, PURPLE, rect, 2)
+        self.draw_well(cam)
+
+    def draw_well(self, cam):
+        """Ядро гравитационного колодца: концентрические кольца + искажение решётки."""
+        surf = self.canvas
+        world = self.world
+        center = world.well_pos - cam
+        if not (-400 < center.x < W + 400 and -400 < center.y < H + 400):
+            return
+        r = world.well_radius
+        # Вихревые дуги вокруг ядра.
+        for i in range(3):
+            phase = world.well_pulse * (0.6 + 0.25 * i) + i * TAU / 3
+            arc = [center + from_angle(phase + j * TAU / 40, r + 26 + i * 26) for j in range(41)]
+            pygame.draw.lines(surf, scale_color(PURPLE, 0.10 + 0.05 * i), False, arc, 1)
+        # Аккреционное сияние.
+        pulse = 0.5 + 0.5 * math.sin(world.well_pulse * 2.4)
+        glow(surf, center, PURPLE, r * 1.5, 0.35 + 0.25 * pulse)
+        glow(surf, center, MAGENTA, r * 0.75, 0.55)
+        pygame.draw.circle(surf, scale_color(PURPLE, 0.35), center, int(r), 2)
+        pygame.draw.circle(surf, scale_color(PURPLE, 0.14), center, int(r + 12), 1)
+        # Горизонт событий.
+        pygame.draw.circle(surf, (10, 4, 20), center, int(r * 0.62))
+        pygame.draw.circle(surf, scale_color(MAGENTA, 0.8), center, int(r * 0.62), 2)
+        pygame.draw.circle(surf, WHITE, center, max(2, int(4 + 2 * pulse)))
+        # Приливные «спицы», тянущие к центру.
+        for i in range(7):
+            a = world.well_pulse * 0.9 + i * TAU / 7
+            start = center + from_angle(a, r * 1.45)
+            end = center + from_angle(a, r * 0.7)
+            pygame.draw.line(surf, scale_color(PURPLE, 0.16), start, end, 1)
 
     def draw_world(self):
         world = self.world
@@ -1445,6 +1961,21 @@ class Game:
                 if on_screen(point):
                     k = (i + 1) / count
                     glow(surf, point - cam, ast.color, ast.radius * k, k * 0.45)
+            # Плазма-паутина за брошенным камнем.
+            if len(ast.web) > 1:
+                points = [p - cam for p, _life in ast.web]
+                pygame.draw.lines(surf, scale_color(ORANGE, 0.25), False, points, 6)
+                pygame.draw.lines(surf, ORANGE, False, points, 2)
+            # Кольцо гравитационного колодца апгрейда.
+            if ast.well > 0 and not ast.held:
+                k = clamp(ast.well / World.WELL_TIME, 0, 1)
+                center = ast.pos - cam
+                radius = int(World.WELL_RADIUS * (0.35 + 0.65 * (1 - k)))
+                pygame.draw.circle(surf, scale_color(PURPLE, 0.15 + 0.3 * k), center, radius, 2)
+                for i in range(5):
+                    a = world.time * 3 + i * TAU / 5
+                    pygame.draw.line(surf, scale_color(PURPLE, 0.25 + 0.4 * k),
+                                     center + from_angle(a, radius * 0.55), center + from_angle(a, radius), 1)
 
         player = world.player
         if not world.game_over:
@@ -1452,6 +1983,19 @@ class Game:
             for i, point in enumerate(player.trail):
                 k = (i + 1) / count
                 glow(surf, point - cam, CYAN, 3 + 10 * k, k * 0.6)
+
+        for mine in world.mines:
+            if not on_screen(mine.pos):
+                continue
+            center = mine.pos - cam
+            glow(surf, center, ORANGE, 22, 0.5 + 0.3 * math.sin(world.time * 6 + mine.spin))
+            points = [center + from_angle(mine.angle + i * TAU / 4, mine.radius) for i in range(4)]
+            pygame.draw.polygon(surf, (40, 18, 6), points)
+            neon_poly(surf, ORANGE, points)
+            pygame.draw.circle(surf, YELLOW, center, 4)
+            if mine.cooldown < 0.5:
+                pygame.draw.circle(surf, scale_color(RED, 0.5 + 0.5 * math.sin(world.time * 18)), center,
+                                   int(mine.radius + 6), 1)
 
         for part in world.particles:
             if on_screen(part.pos):
@@ -1516,11 +2060,14 @@ class Game:
         surf = self.canvas
         player = world.player
         start = player.pos - cam
+        direction = safe_norm(world.aim - player.pos)
         if world.held is not None:
             end = world.held.pos - cam
+            length = start.distance_to(end)
         else:
-            end = start + safe_norm(world.aim - player.pos) * world.beam_range
-        pygame.draw.circle(surf, (24, 50, 78), start, int(world.beam_range), 1)
+            length = world.beam_limit(player.pos, direction, world.beam_range)
+            end = start + direction * length
+        pygame.draw.circle(surf, (24, 50, 78), start, int(length), 1)
         for offset, color in ((16, scale_color(CYAN, 0.5)), (7, CYAN)):
             pygame.draw.lines(surf, color, False, lightning_points(start, end, offset), 2)
         glow(surf, end, CYAN, 20, 0.8)
@@ -1530,23 +2077,40 @@ class Game:
         surf = self.canvas
         p = world.player
         center = p.pos - cam
+        # Корабль кренится против ускорения - читается, когда тяга «сопротивляется» физике.
+        lean = 0.0
+        if p.accel.length() > 20:
+            lean = clamp(p.accel.rotate(-math.degrees(p.angle)).y / 1800.0, -0.3, 0.3)
         glow(surf, center, CYAN, 38, 0.55)
         blink = p.invuln > 0 and p.dash_time <= 0 and int(p.invuln * 14) % 2 == 0
         if not blink:
-            points = [center + from_angle(p.angle, 21), center + from_angle(p.angle + 2.45, 17),
-                      center + from_angle(p.angle + math.pi, 7), center + from_angle(p.angle - 2.45, 17)]
+            angle = p.angle + lean
+            points = [center + from_angle(angle, 21), center + from_angle(angle + 2.45, 17),
+                      center + from_angle(angle + math.pi, 7), center + from_angle(angle - 2.45, 17)]
             pygame.draw.polygon(surf, (10, 45, 60), points)
             neon_poly(surf, CYAN, points)
+            # Сопло: цвет топлива от синего к красному, когда бак пустеет.
+            if p.fuel > 0 and p.thrust.length_squared() > 0:
+                fuel_k = p.fuel / Player.FUEL_MAX
+                flame = center + from_angle(angle + math.pi, 12)
+                color = scale_color(ORANGE, 0.4 + 0.6 * (1 - fuel_k))
+                glow(surf, flame, color, 14 + 10 * (1 - fuel_k), 0.9)
         if p.shield > 1:
             strength = 0.25 + 0.55 * p.shield / p.max_shield
-            pygame.draw.circle(surf, scale_color(BLUE, strength), center, 25, 2)
+            color = CYAN if p.overload_time > 0 else BLUE
+            pygame.draw.circle(surf, scale_color(color, strength), center, 25, 2)
+        if p.hit_flash > 0:
+            pygame.draw.circle(surf, scale_color(RED, p.hit_flash * 3), center, 31, 2)
         if p.dash_time > 0:
             pygame.draw.circle(surf, WHITE, center, 29, 2)
         if world.upgrades["turret"] > 0:
-            pos = world.turret_pos() - cam
-            glow(surf, pos, YELLOW, 14, 0.8)
-            neon_poly(surf, YELLOW, [pos + from_angle(world.turret_angle * 2 + i * TAU / 3, 7)
-                                     for i in range(3)], 1)
+            drones = [world.turret_pos()]
+            if world.upgrades["drone"] > 0:
+                drones.append(world.turret_pos2())
+            for pos, spin in zip(drones, (world.turret_angle, world.turret_alt)):
+                ppos = pos - cam
+                glow(surf, ppos, YELLOW, 14, 0.8)
+                neon_poly(surf, YELLOW, [ppos + from_angle(spin * 2 + i * TAU / 3, 7) for i in range(3)], 1)
 
     def draw_enemy(self, enemy, cam):
         surf = self.canvas
@@ -1579,6 +2143,14 @@ class Game:
         elif enemy.kind == "sniper":
             points = [center + from_angle(a, r * 1.5), center + from_angle(a + math.pi / 2, r * 0.75),
                       center + from_angle(a + math.pi, r), center + from_angle(a - math.pi / 2, r * 0.75)]
+        elif enemy.kind == "kamikaze":
+            # Стрела с раскалённым соплом: когда заряжена - пульсирует.
+            points = [center + from_angle(a, r * 1.7), center + from_angle(a + 2.3, r * 0.7),
+                      center + from_angle(a + math.pi, r * 0.35), center + from_angle(a - 2.3, r * 0.7)]
+            if enemy.charge > 0:
+                k = 0.5 + 0.5 * math.sin(world.time * 22)
+                glow(surf, center - from_angle(a, r), ORANGE, r * 2.6, 0.6 + 0.4 * k)
+                pygame.draw.circle(surf, scale_color(RED, 0.5 + 0.5 * k), center, int(r + 5), 2)
         else:
             points = [center + from_angle(a + i * TAU / 6, r * 0.85) for i in range(6)]
         pygame.draw.polygon(surf, scale_color(enemy.color, 0.18), points)
@@ -1616,8 +2188,11 @@ class Game:
         ready = p.dash_cooldown <= 0
         self.bar(20, 72, 260, 14, 1 - p.dash_cooldown / p.dash_max_cooldown, CYAN if ready else GREY,
                  "РЫВОК ГОТОВ" if ready else "")
+        # Топливо: от него зависит непрерывная тяга и двойной прыжок.
+        self.bar(20, 92, 260, 10, p.fuel / Player.FUEL_MAX, BLUE if p.fuel > 30 else ORANGE)
+        self.text("ТОПЛИВО  SHIFT", 11, GREY, (286, 97), "midleft")
         if world.upgrades["slowmo"]:
-            self.bar(20, 92, 260, 10, world.slow_energy, PURPLE)
+            self.bar(20, 108, 260, 10, world.slow_energy, PURPLE)
         self.text("ВОЛНА %d" % world.wave, 30, WHITE, (W / 2, 28), bold=True)
         left = len(world.enemies) + len(world.spawn_queue)
         self.text("врагов осталось: %d" % left, 17, GREY, (W / 2, 58))
@@ -1650,8 +2225,43 @@ class Game:
             self.text("ВОЛНА %d" % world.wave, 64, scale_color(CYAN, 0.25 + 0.75 * k), (W / 2, 180), bold=True)
             if world.wave == 1:
                 self.text("Зажми ЛКМ на астероиде, раскрути мышью и отпусти", 22, WHITE, (W / 2, 238))
+            elif world.wave == 2:
+                self.text("Чёрная дыра в центре: бросай по дуге, она искривит полёт", 22, PURPLE, (W / 2, 238))
             elif world.wave == 3:
                 self.text("Щитоносцы: бей с фланга или тяжёлым астероидом", 22, YELLOW, (W / 2, 238))
+            elif world.wave == 4:
+                self.text("Камикадзе: уходи рывком, когда они загораются", 22, ORANGE, (W / 2, 238))
+
+    def draw_minimap(self, x0=None, y0=None):
+        """Мини-карта: колодец, враги, мины и игрок одним взглядом."""
+        world = self.world
+        w, h = 210, int(210 * WORLD_H / WORLD_W)
+        if x0 is None or y0 is None:
+            x0, y0 = W - w - 20, H - h - 20
+        sx, sy = w / WORLD_W, h / WORLD_H
+        surf = self.canvas
+        backdrop = pygame.Surface((w, h), pygame.SRCALPHA)
+        backdrop.fill((6, 8, 20, 170))
+        surf.blit(backdrop, (x0, y0))
+        pygame.draw.rect(surf, (60, 70, 120), (x0, y0, w, h), 1)
+
+        def project(pos):
+            return (int(x0 + pos.x * sx), int(y0 + pos.y * sy))
+
+        pygame.draw.circle(surf, scale_color(PURPLE, 0.9), project(world.well_pos),
+                           max(3, int(world.well_radius * sx)), 1)
+        pygame.draw.circle(surf, (10, 4, 20), project(world.well_pos), max(1, int(world.well_radius * sx * 0.6)))
+        for mine in world.mines:
+            pygame.draw.circle(surf, ORANGE, project(mine.pos), 2)
+        for enemy in world.enemies:
+            if enemy.warp > 0:
+                continue
+            pygame.draw.circle(surf, enemy.color, project(enemy.pos), 2)
+        for ast in world.asteroids:
+            surf.fill(scale_color(ast.color, 0.55), (*project(ast.pos), 1, 1))
+        px, py = project(world.player.pos)
+        pygame.draw.circle(surf, WHITE, (px, py), 3)
+        pygame.draw.circle(surf, CYAN, (px, py), 5, 1)
 
     def draw_crosshair(self):
         m = self.mouse
@@ -1680,6 +2290,19 @@ class Game:
         t = self.menu_time
         cam = V(t * 40, math.sin(t * 0.2) * 120)
         self.draw_background(cam)
+        # Гравитационная воронка в углу: маленькая демонстрация физики.
+        well = V(W - 170, H - 210)
+        for i in range(4):
+            r = 30 + i * 22
+            arc = [well + from_angle(t * (1.4 - 0.2 * i) + j * TAU / 44, r) for j in range(45)]
+            pygame.draw.lines(self.canvas, scale_color(PURPLE, 0.34 - 0.06 * i), False, arc, 1)
+        glow(self.canvas, well, PURPLE, 60, 0.5)
+        pygame.draw.circle(self.canvas, (10, 4, 20), well, 16)
+        pygame.draw.circle(self.canvas, MAGENTA, well, 16, 2)
+        for i in range(3):
+            a = t * 1.8 + i * TAU / 3
+            pos = well + from_angle(a, 62 + 14 * math.sin(t * 1.5 + i))
+            glow(self.canvas, pos, (CYAN, PURPLE, ORANGE)[i], 12, 0.9)
         center = V(W / 2, 165)
         for i in range(3):
             pos = center + V(math.cos(t * 1.3 + i * TAU / 3) * 390, math.sin(t * 1.3 + i * TAU / 3) * 95)
@@ -1694,9 +2317,9 @@ class Game:
                       (W / 2, 325), bold=True)
         self.draw_buttons()
         lines = ("WASD / стрелки: тяга     ЛКМ: гравилуч, отпустить: бросок",
-                 "ПКМ / Пробел: рывок     ESC: пауза     F11: полный экран")
+                 "SHIFT: двойной прыжок     ПКМ / Пробел: рывок     ESC: пауза     F11: экран")
         for i, line in enumerate(lines):
-            self.text(line, 19, (170, 190, 220), (W / 2, 590 + i * 30))
+            self.text(line, 19, (170, 190, 220), (W / 2, 586 + i * 30))
         self.text("by DedSec801", 17, scale_color(CYAN, 0.7), (W / 2, H - 22), bold=True)
 
     def draw_upgrade(self):
@@ -1728,6 +2351,7 @@ class Game:
             cam = self.draw_world()
             if self.state == "play":
                 self.draw_hud(cam)
+                self.draw_minimap(x0=W - 20 - 210, y0=H - 20 - int(210 * WORLD_H / WORLD_W))
             elif self.state == "pause":
                 self.draw_hud(cam)
                 self.darken(170)
