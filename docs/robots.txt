@@ -1,0 +1,3 @@
+User-agent: *
+Allow: /
+Sitemap: https://dedsec801.github.io/VoidSling/sitemap.xml
