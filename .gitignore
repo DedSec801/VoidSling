@@ -3,3 +3,5 @@ dist/
 __pycache__/
 *.spec
 voidsling_record.json
+tests/out_*.png
+voidsling_test_record.json

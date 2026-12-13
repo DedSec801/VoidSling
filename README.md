@@ -48,6 +48,22 @@ pip install pygame pyinstaller
 pyinstaller --onefile --windowed --name VoidSling game.py
 ```
 
+## Структура репозитория
+
+```
+VoidSling/
+├── game.py                  # вся игра в одном файле
+├── build.bat                # локальная сборка exe (Windows)
+├── .github/workflows/       # сборка exe в GitHub Actions
+├── docs/                    # сайт (GitHub Pages) и справочник GAMEPLAY.md
+├── tests/                   # автотесты механик (заглушка pygame, симуляции)
+├── CHANGELOG.md             # история версий
+├── LICENSE
+└── README.md
+```
+
+`game.py` и `build.bat` лежат в корне, потому что на них завязаны сборка и workflow.
+
 ## Лицензия
 
 MIT, © 2026 DedSec801
