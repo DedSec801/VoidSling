@@ -1,0 +1,48 @@
+name: Release VoidSling
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install pygame-ce pyinstaller
+
+      - name: Build EXE
+        run: >
+          pyinstaller --noconsole --onefile --name "VoidSling"
+          --hidden-import urllib.request --hidden-import urllib.error --hidden-import ssl
+          --hidden-import config --hidden-import utils --hidden-import storage --hidden-import audio
+          --hidden-import entities --hidden-import world --hidden-import renderer --hidden-import ui
+          --hidden-import updater main.py
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: VoidSling-Windows
+          path: dist/VoidSling.exe
+
+      - name: Publish release asset
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist/VoidSling.exe
+          generate_release_notes: true

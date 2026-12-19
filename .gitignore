@@ -1,7 +1,36 @@
+# Старые архивы и бэкапы
+_archive/
+.backup_update/
+*.zip
+
+# Python кэш и байткод
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+*.py[cod]
+*$py.class
+
+# Виртуальные окружения
+.venv/
+venv/
+ENV/
+env/
+
+# PyInstaller и артефакты сборки
 build/
 dist/
-__pycache__/
 *.spec
+
+# Временные файлы сборки и обновлений
+*.tmp
+*.upd_tmp
+*.bak
+*.log
+VoidSling_new.exe
+voidsling_update.bat
+voidsling_build_*/
+
+# Локальные файлы профиля игрока
+voidsling_settings.json
 voidsling_record.json
-tests/out_*.png
-voidsling_test_record.json

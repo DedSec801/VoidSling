@@ -1,3 +1,11 @@
+# Скачать игру (Windows .exe, Python не нужен)
+
+**[Скачать последнюю версию](https://github.com/DedSec801/VoidSling/releases/latest)**
+
+Скачайте `VoidSling.exe` и запустите двойным кликом.
+
+---
+
 # VOID SLING
 
 Неоновая аркада про гравитационную пращу. Захватывайте астероиды лучом, раскручивайте мышью и запускайте во врагов.
@@ -20,7 +28,7 @@
 | Пауза | ESC |
 | Полный экран | F11 |
 
-## Игра (v0.0.11)
+## Игра (v0.1.0)
 
 - Разрешение 1920x1080, окно масштабируется, F11 - полный экран.
 - Враги: перехватчики, снайперы (луч можно перерезать раскрученным камнем), щитоносцы, фланкеры (рывок сбоку), ремонтники, штурмовики (залпы пуль), адаптивные (уворот и сопротивление повторяющемуся урону).
@@ -34,8 +42,8 @@
 ## Запуск из исходников
 
 ```
-pip install pygame
-python game.py
+pip install pygame-ce
+python main.py
 ```
 
 ## Сборка exe
@@ -44,25 +52,24 @@ python game.py
 Или вручную:
 
 ```
-pip install pygame pyinstaller
-pyinstaller --onefile --windowed --name VoidSling game.py
+pip install pygame-ce pyinstaller
+pyinstaller --onefile --windowed --name VoidSling main.py
 ```
 
 ## Структура репозитория
 
 ```
 VoidSling/
-├── game.py                  # вся игра в одном файле
+├── main.py + модули (config, world, ui, ...)
 ├── build.bat                # локальная сборка exe (Windows)
 ├── .github/workflows/       # сборка exe в GitHub Actions
 ├── docs/                    # сайт (GitHub Pages) и справочник GAMEPLAY.md
-├── tests/                   # автотесты механик (заглушка pygame, симуляции)
 ├── CHANGELOG.md             # история версий
 ├── LICENSE
 └── README.md
 ```
 
-`game.py` и `build.bat` лежат в корне, потому что на них завязаны сборка и workflow.
+Точка входа - `main.py`; `game.py` оставлен как тонкая обёртка для совместимости.
 
 ## Лицензия
 
